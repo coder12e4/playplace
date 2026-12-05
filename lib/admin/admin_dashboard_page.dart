@@ -132,6 +132,7 @@ class _BusDialogState extends State<_BusDialog>{
  late final driver=TextEditingController(text:widget.data?['driverName']??'');
  late final phone=TextEditingController(text:widget.data?['driverPhone']??'');
  bool active=true,saving=false;
+ String? driverUid;
  @override void initState(){super.initState();active=widget.data?['active']!=false;driverUid=widget.data?['driverUid']?.toString();}
  @override void dispose(){bus.dispose();reg.dispose();route.dispose();driver.dispose();phone.dispose();super.dispose();}
  Future<void>save()async{
