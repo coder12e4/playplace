@@ -17,19 +17,37 @@ class SuperAdminController extends GetxController {
   Future<void> refreshAll() async {
     isLoading.value = true;
     loadError.value = '';
-    try {
-      final results = await Future.wait([
-        _db.collection('subscriptionPackages').orderBy('createdAt', descending: true).get(),
-        _db.collection('admins').get(),
-        _db.collection('adminInvites').where('status', isEqualTo: 'pending').get(),
-      ]);
-      packages.assignAll(results[0].docs);
-      admins.assignAll(results[1].docs);
-      invitations.assignAll(results[2].docs);
-    } catch (e) {
-      loadError.value = e.toString();
-      _error('Could not load Super Admin data', e);
-    } finally { isLoading.value = false; }
+    final errors = <String>[];
+
+    // Load each collection independently. A failure in invitations or packages
+    // must never prevent administrator registration requests from appearing.
+    final results = await Future.wait([
+      _db.collection('subscriptionPackages')
+          .orderBy('createdAt', descending: true).get()
+          .then((value) { packages.assignAll(value.docs); })
+          .catchError((Object e) { errors.add('Packages: $e'); }),
+      _db.collection('admins').get()
+          .then((value) {
+            admins.assignAll(value.docs);
+            admins.sort((a, b) {
+              final aDate = a.data()['createdAt'];
+              final bDate = b.data()['createdAt'];
+              final aMillis = aDate is Timestamp ? aDate.millisecondsSinceEpoch : 0;
+              final bMillis = bDate is Timestamp ? bDate.millisecondsSinceEpoch : 0;
+              return bMillis.compareTo(aMillis);
+            });
+          })
+          .catchError((Object e) { errors.add('Admin accounts: $e'); }),
+      _db.collection('adminInvites').where('status', isEqualTo: 'pending').get()
+          .then((value) { invitations.assignAll(value.docs); })
+          .catchError((Object e) { errors.add('Invitations: $e'); }),
+    ]);
+
+    if (errors.isNotEmpty) {
+      loadError.value = errors.join('\\n');
+      _error('Some Super Admin data could not be loaded', errors.join('\\n'));
+    }
+    isLoading.value = false;
   }
 
   Future<bool> savePackage({String? id, required String name, required double price,
