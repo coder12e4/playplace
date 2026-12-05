@@ -102,15 +102,15 @@ class _CreateDriverDialog extends StatefulWidget {
   @override State<_CreateDriverDialog> createState() => _CreateDriverDialogState();
 }
 class _CreateDriverDialogState extends State<_CreateDriverDialog> {
-  final name = TextEditingController(), email = TextEditingController(), phone = TextEditingController(), password = TextEditingController();
+  final name = TextEditingController(), licenseId = TextEditingController(), address = TextEditingController(), email = TextEditingController(), phone = TextEditingController(), password = TextEditingController();
   String? busId, error;
   bool saving = false;
-  @override void dispose() { name.dispose(); email.dispose(); phone.dispose(); password.dispose(); super.dispose(); }
+  @override void dispose() { name.dispose(); licenseId.dispose(); address.dispose(); email.dispose(); phone.dispose(); password.dispose(); super.dispose(); }
   Future<void> save() async {
     if (busId == null) { setState(() => error = 'Select a bus.'); return; }
     setState(() { saving = true; error = null; });
     try {
-      await Get.find<AdminController>().createDriver(name: name.text, email: email.text, phone: phone.text, password: password.text, busId: busId!);
+      await Get.find<AdminController>().createDriver(name: name.text, licenseId: licenseId.text, address: address.text, email: email.text, phone: phone.text, password: password.text, busId: busId!);
       if (mounted) Get.back();
       Get.snackbar('Driver account created', 'The driver can now sign in using the email and password you set.');
     } catch (e) { if (mounted) setState(() => error = e.toString()); }
@@ -122,8 +122,10 @@ class _CreateDriverDialogState extends State<_CreateDriverDialog> {
     return AlertDialog(
       title: const Text('Add driver'),
       content: SizedBox(width: 420, child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
-        const Text('Create the driver account and assign an active bus. Share the login credentials with the driver.'),
-        TextField(controller: name, decoration: const InputDecoration(labelText: 'Driver full name *')),
+        const Text('Enter the driver details, create their sign-in account, and assign an active bus.'),
+        TextField(controller: name, textCapitalization: TextCapitalization.words, decoration: const InputDecoration(labelText: 'Driver full name *')),
+        TextField(controller: licenseId, textCapitalization: TextCapitalization.characters, decoration: const InputDecoration(labelText: 'Driving licence ID *')),
+        TextField(controller: address, minLines: 2, maxLines: 3, textCapitalization: TextCapitalization.sentences, decoration: const InputDecoration(labelText: 'Residential address *')),
         TextField(controller: email, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'Driver email *')),
         TextField(controller: phone, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Phone number')),
         TextField(controller: password, obscureText: true, decoration: const InputDecoration(labelText: 'Temporary password *', helperText: 'At least 6 characters')),
