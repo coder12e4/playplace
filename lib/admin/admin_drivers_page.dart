@@ -59,6 +59,8 @@ class _DriverCard extends GetView<AdminController> {
       leading: const CircleAvatar(child: Icon(Icons.person_outline)),
       title: Text(data['name']?.toString().isNotEmpty == true ? data['name'].toString() : (data['email']?.toString() ?? driver.id)),
       subtitle: Text((data['email'] ?? 'No email').toString() + ' · ' + (data['phone'] ?? 'No phone').toString() +
+        '\nLicence: ' + (data['licenseId'] ?? 'Not provided').toString() +
+        '\nAddress: ' + (data['address'] ?? 'Not provided').toString() +
         '\nBus: ' + (data['busNumber'] ?? 'Not assigned').toString() + ' · Route: ' + (data['routeName'] ?? 'Not assigned').toString() +
         '\nStatus: ' + status.toUpperCase() + ' · ' + (enabled ? 'Enabled' : 'Disabled')),
       isThreeLine: true,
@@ -118,7 +120,7 @@ class _CreateDriverDialogState extends State<_CreateDriverDialog> {
   }
   @override
   Widget build(BuildContext context) {
-    final buses = Get.find<AdminController>().buses.where((b) => b.data()['active'] == true).toList();
+    final buses = Get.find<AdminController>().buses.where((b) => b.data()['active'] == true && (b.data()['driverUid'] == null || b.data()['driverUid'].toString().isEmpty)).toList();
     return AlertDialog(
       title: const Text('Add driver'),
       content: SizedBox(width: 420, child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -130,7 +132,7 @@ class _CreateDriverDialogState extends State<_CreateDriverDialog> {
         TextField(controller: phone, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Phone number')),
         TextField(controller: password, obscureText: true, decoration: const InputDecoration(labelText: 'Temporary password *', helperText: 'At least 6 characters')),
         const SizedBox(height: 12),
-        if (buses.isEmpty) const Text('Create an active bus before adding a driver.', style: TextStyle(color: Colors.redAccent))
+        if (buses.isEmpty) const Text('No unassigned active buses are available. Register a bus or remove the current assignment first.', style: TextStyle(color: Colors.redAccent))
         else DropdownButtonFormField<String>(
           value: busId, isExpanded: true, decoration: const InputDecoration(labelText: 'Assign bus *'),
           items: [for (final b in buses) DropdownMenuItem(value: b.id,
