@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'admin_controller.dart';
+import 'admin_drivers_page.dart';
 
 class AdminDashboardPage extends GetView<AdminController> {
   const AdminDashboardPage({super.key});
@@ -11,6 +12,8 @@ class AdminDashboardPage extends GetView<AdminController> {
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: const Color(0xFFEAF8EF),
     appBar: AppBar(title: const Text('PlayPlace Admin'), actions: [
+      TextButton.icon(onPressed: () => Get.to(() => const AdminDriversPage()),
+        icon: const Icon(Icons.groups_outlined), label: const Text('Manage drivers')),
       TextButton.icon(onPressed: () => Get.dialog(const _InviteDialog()),
         icon: const Icon(Icons.person_add_alt_1), label: const Text('Invite admin')),
       IconButton(tooltip: 'Refresh dashboard', onPressed: controller.refreshBuses,
