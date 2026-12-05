@@ -92,14 +92,29 @@ class AdminController extends GetxController {
     };
     final ref = _db.collection('buses');
     final busRef = id == null ? ref.doc() : ref.doc(id);
+    String? previousDriverUid;
+    if (id != null) {
+      final previousBus = await busRef.get();
+      previousDriverUid = previousBus.data()?['driverUid']?.toString();
+    }
     if (id == null) {
       data['createdAt'] = FieldValue.serverTimestamp();
       data['createdBy'] = _adminUid;
     }
     await busRef.set(data, SetOptions(merge: true));
 
-    if (driverUid != null && driverUid.trim().isNotEmpty) {
-      await _db.collection('driverProfiles').doc(driverUid).set({
+    final selectedDriverUid = driverUid?.trim();
+    if (previousDriverUid != null && previousDriverUid.isNotEmpty &&
+        previousDriverUid != selectedDriverUid) {
+      await _db.collection('driverProfiles').doc(previousDriverUid).update({
+        'busId': FieldValue.delete(),
+        'busNumber': FieldValue.delete(),
+        'routeName': FieldValue.delete(),
+        'unassignedAt': FieldValue.serverTimestamp(),
+      });
+    }
+    if (selectedDriverUid != null && selectedDriverUid.isNotEmpty) {
+      await _db.collection('driverProfiles').doc(selectedDriverUid).set({
         'busId': busRef.id,
         'busNumber': number,
         'routeName': routeName.trim(),
