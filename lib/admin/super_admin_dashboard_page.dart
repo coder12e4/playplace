@@ -61,7 +61,19 @@ class SuperAdminDashboardPage extends GetView<SuperAdminController> {
                     icon: const Icon(Icons.delete_outline, color: Colors.redAccent)),
                 ])))),
             const SizedBox(height: 24),
-            const Text('Administrator accounts', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+            Row(children: [
+              const Expanded(child: Text('New admin requests',
+                style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700))),
+              Chip(label: Text('${controller.admins.where((a) => a.data()['approvalStatus'] == 'pending').length} pending')),
+            ]),
+            const SizedBox(height: 10),
+            if (controller.admins.where((a) => a.data()['approvalStatus'] == 'pending').isEmpty)
+              const _Panel(child: Text('No new admin requests.')),
+            for (final admin in controller.admins.where((a) => a.data()['approvalStatus'] == 'pending'))
+              Padding(padding: const EdgeInsets.only(bottom: 8),
+                child: _AdminTile(admin: admin, request: true)),
+            const SizedBox(height: 24),
+            const Text('All administrator accounts', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
             const SizedBox(height: 10),
             if (controller.admins.isEmpty) const _Panel(child: Text('No administrator accounts yet.')),
             for (final admin in controller.admins) Padding(padding: const EdgeInsets.only(bottom: 8),
@@ -85,8 +97,9 @@ class SuperAdminDashboardPage extends GetView<SuperAdminController> {
 }
 
 class _AdminTile extends GetView<SuperAdminController> {
-  const _AdminTile({required this.admin});
+  const _AdminTile({required this.admin, this.request = false});
   final QueryDocumentSnapshot<Map<String, dynamic>> admin;
+  final bool request;
 
   @override
   Widget build(BuildContext context) {
@@ -95,11 +108,16 @@ class _AdminTile extends GetView<SuperAdminController> {
       ? Map<String, dynamic>.from(data['subscription']) : <String, dynamic>{};
     final pending = data['approvalStatus'] == 'pending';
     return _Panel(child: ListTile(contentPadding: EdgeInsets.zero,
+      onTap: () => Get.dialog(_AdminDetailsDialog(admin: admin)),
       leading: CircleAvatar(child: Icon(data['active'] == true ? Icons.person : Icons.person_off_outlined)),
-      title: Text(data['email']?.toString() ?? admin.id),
-      subtitle: Text('Status: ${data['active'] == true ? 'Active' : (pending ? 'Awaiting approval' : (data['approvalStatus'] == 'rejected' ? 'Rejected' : 'Disabled'))} · Plan: ${subscription['packageName'] ?? 'No plan'}'),
+      title: Text(data['name']?.toString().trim().isNotEmpty == true
+        ? data['name'].toString() : (data['email']?.toString() ?? admin.id),
+        style: const TextStyle(fontWeight: FontWeight.w700)),
+      subtitle: Text('${data['email'] ?? admin.id} · ${data['phone'] ?? 'No phone provided'}\nStatus: ${data['active'] == true ? 'Active' : (pending ? 'Awaiting approval' : (data['approvalStatus'] == 'rejected' ? 'Rejected' : 'Disabled'))} · Plan: ${subscription['packageName'] ?? data['packageName'] ?? 'No plan'}'),
+      isThreeLine: true,
       trailing: PopupMenuButton<String>(
         onSelected: (value) async {
+          if (value == 'details') Get.dialog(_AdminDetailsDialog(admin: admin));
           if (value == 'approve') await controller.approveAdmin(admin, true);
           if (value == 'reject') await controller.approveAdmin(admin, false);
           if (value == 'toggle') await controller.toggleAdmin(admin);
@@ -109,6 +127,7 @@ class _AdminTile extends GetView<SuperAdminController> {
           }
         },
         itemBuilder: (_) => [
+          const PopupMenuItem(value: 'details', child: Text('View full details')),
           if (pending) const PopupMenuItem(value: 'approve', child: Text('Approve admin')),
           if (pending) const PopupMenuItem(value: 'reject', child: Text('Reject admin')),
           if (!pending) PopupMenuItem(value: 'toggle', child: Text(data['active'] == true ? 'Disable admin' : 'Enable admin')),
@@ -119,6 +138,59 @@ class _AdminTile extends GetView<SuperAdminController> {
   }
 }
 
+class _AdminDetailsDialog extends StatelessWidget {
+  const _AdminDetailsDialog({required this.admin});
+  final QueryDocumentSnapshot<Map<String, dynamic>> admin;
+
+  @override
+  Widget build(BuildContext context) {
+    final data = admin.data();
+    final subscription = data['subscription'] is Map
+      ? Map<String, dynamic>.from(data['subscription']) : <String, dynamic>{};
+    String value(String key) {
+      final v = data[key];
+      if (v == null || v.toString().trim().isEmpty) return 'Not provided';
+      if (v is Timestamp) return v.toDate().toLocal().toString();
+      return v.toString();
+    }
+    Widget detail(String label, String text) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        SizedBox(width: 130, child: Text(label, style: const TextStyle(
+          color: Color(0xFF64816D), fontWeight: FontWeight.w600))),
+        Expanded(child: SelectableText(text)),
+      ]),
+    );
+    return AlertDialog(
+      title: const Text('Administrator request details'),
+      content: SizedBox(width: 480, child: SingleChildScrollView(child: Column(
+        mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          detail('Name', value('name')),
+          detail('Email', value('email')),
+          detail('Phone', value('phone')),
+          detail('Organization', value('organization')),
+          detail('Address', value('address')),
+          detail('Package', subscription['packageName']?.toString() ?? value('packageName')),
+          detail('Package ID', subscription['packageId']?.toString() ?? value('packageId')),
+          detail('Price', subscription['price']?.toString() ?? value('price')),
+          detail('Approval', value('approvalStatus')),
+          detail('Account status', value('active')),
+          detail('Registered', value('createdAt')),
+          if (subscription.isNotEmpty) ...[
+            const Divider(height: 20),
+            const Text('Subscription', style: TextStyle(fontWeight: FontWeight.w700)),
+            detail('Status', subscription['status']?.toString() ?? 'Not provided'),
+            detail('Expires', subscription['expiresAt'] is Timestamp
+              ? (subscription['expiresAt'] as Timestamp).toDate().toLocal().toString()
+              : 'Not provided'),
+          ],
+        ],
+      ))),
+      actions: [TextButton(onPressed: Get.back, child: const Text('Close'))],
+    );
+  }
+}
 class _PackageDialog extends StatefulWidget {
   const _PackageDialog({this.item});
   final QueryDocumentSnapshot<Map<String, dynamic>>? item;
