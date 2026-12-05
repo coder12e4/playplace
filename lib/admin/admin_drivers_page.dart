@@ -21,7 +21,7 @@ class AdminDriversPage extends GetView<AdminController> {
           final active = drivers.where((d) => d.data()['status'] == 'approved' && d.data()['active'] != false).length;
           return ListView(padding: const EdgeInsets.all(20), children: [
             const Text('Driver registry', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800, color: Color(0xFF17452D))),
-            const Text('Invite drivers, approve registrations and manage bus assignments.'),
+            const Text('Create driver accounts, assign buses and manage your fleet.'),
             const SizedBox(height: 16),
             Wrap(spacing: 10, runSpacing: 10, children: [
               _Metric(label: 'Total drivers', value: drivers.length.toString(), icon: Icons.people_alt_outlined),
@@ -37,19 +37,9 @@ class AdminDriversPage extends GetView<AdminController> {
             if (controller.error.isNotEmpty) Text(controller.error.value, style: const TextStyle(color: Colors.red)),
             if (controller.isLoading.value && drivers.isEmpty) const Center(child: CircularProgressIndicator()),
             if (drivers.isEmpty && !controller.isLoading.value)
-              const _Panel(child: Text('No driver accounts yet. Add a driver invitation to get started.')),
+              const _Panel(child: Text('No driver accounts yet. Create the first driver account to get started.')),
             for (final driver in drivers) _DriverCard(driver: driver),
-            const SizedBox(height: 22),
-            const Text('Driver invitations', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700)),
-            if (controller.driverInvites.isEmpty) const _Panel(child: Text('No outstanding invitations.')),
-            for (final invite in controller.driverInvites)
-              _Panel(child: ListTile(
-                leading: const Icon(Icons.mail_outline, color: Color(0xFF328B55)),
-                title: Text(invite.data()['name']?.toString() ?? invite.id),
-                subtitle: Text(invite.id + ' · Bus ' + (invite.data()['busNumber']?.toString() ?? 'Not assigned')),
-                trailing: IconButton(onPressed: () => controller.deleteDriverInvite(invite.id),
-                  icon: const Icon(Icons.delete_outline, color: Colors.redAccent)),
-              )),
+
           ]);
         }),
       )),
@@ -112,17 +102,17 @@ class _CreateDriverDialog extends StatefulWidget {
   @override State<_CreateDriverDialog> createState() => _CreateDriverDialogState();
 }
 class _CreateDriverDialogState extends State<_CreateDriverDialog> {
-  final name = TextEditingController(), email = TextEditingController(), phone = TextEditingController();
+  final name = TextEditingController(), email = TextEditingController(), phone = TextEditingController(), password = TextEditingController();
   String? busId, error;
   bool saving = false;
-  @override void dispose() { name.dispose(); email.dispose(); phone.dispose(); super.dispose(); }
+  @override void dispose() { name.dispose(); email.dispose(); phone.dispose(); password.dispose(); super.dispose(); }
   Future<void> save() async {
     if (busId == null) { setState(() => error = 'Select a bus.'); return; }
     setState(() { saving = true; error = null; });
     try {
-      await Get.find<AdminController>().createDriverInvite(name: name.text, email: email.text, phone: phone.text, busId: busId!);
+      await Get.find<AdminController>().createDriver(name: name.text, email: email.text, phone: phone.text, password: password.text, busId: busId!);
       if (mounted) Get.back();
-      Get.snackbar('Driver invitation created', 'The driver must register using the invited email address.');
+      Get.snackbar('Driver account created', 'The driver can now sign in using the email and password you set.');
     } catch (e) { if (mounted) setState(() => error = e.toString()); }
     finally { if (mounted) setState(() => saving = false); }
   }
@@ -132,10 +122,11 @@ class _CreateDriverDialogState extends State<_CreateDriverDialog> {
     return AlertDialog(
       title: const Text('Add driver'),
       content: SizedBox(width: 420, child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
-        const Text('Create an invitation. The driver will set their own password when registering.'),
+        const Text('Create the driver account and assign an active bus. Share the login credentials with the driver.'),
         TextField(controller: name, decoration: const InputDecoration(labelText: 'Driver full name *')),
         TextField(controller: email, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'Driver email *')),
         TextField(controller: phone, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Phone number')),
+        TextField(controller: password, obscureText: true, decoration: const InputDecoration(labelText: 'Temporary password *', helperText: 'At least 6 characters')),
         const SizedBox(height: 12),
         if (buses.isEmpty) const Text('Create an active bus before adding a driver.', style: TextStyle(color: Colors.redAccent))
         else DropdownButtonFormField<String>(
@@ -147,7 +138,7 @@ class _CreateDriverDialogState extends State<_CreateDriverDialog> {
       ]))),
       actions: [
         TextButton(onPressed: saving ? null : Get.back, child: const Text('Cancel')),
-        FilledButton(onPressed: saving || buses.isEmpty ? null : save, child: Text(saving ? 'Creating…' : 'Create invitation')),
+        FilledButton(onPressed: saving || buses.isEmpty ? null : save, child: Text(saving ? 'Creating…' : 'Create driver')),
       ],
     );
   }
