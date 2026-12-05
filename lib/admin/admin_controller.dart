@@ -5,77 +5,221 @@ import 'package:get/get.dart';
 
 class AdminController extends GetxController {
   final buses = <QueryDocumentSnapshot<Map<String, dynamic>>>[].obs;
+  final drivers = <QueryDocumentSnapshot<Map<String, dynamic>>>[].obs;
+  final driverInvites = <QueryDocumentSnapshot<Map<String, dynamic>>>[].obs;
   final isLoading = false.obs;
+  final isSaving = false.obs;
   final error = ''.obs;
   Timer? _poller;
+
+  final _db = FirebaseFirestore.instance;
+  String get _adminUid => FirebaseAuth.instance.currentUser?.uid ?? '';
 
   @override
   void onInit() {
     super.onInit();
-    refreshBuses();
-    _poller = Timer.periodic(const Duration(seconds: 15), (_) => refreshBuses());
+    refreshAll();
+    _poller = Timer.periodic(const Duration(seconds: 20), (_) => refreshAll());
   }
 
-  Future<void> refreshBuses() async {
+  Future<void> refreshAll() async {
     if (isLoading.value) return;
     isLoading.value = true;
     error.value = '';
     try {
-      final result = await FirebaseFirestore.instance.collection('buses')
-          .orderBy('createdAt', descending: true).get();
-      buses.assignAll(result.docs);
+      final results = await Future.wait([
+        _db.collection('buses').orderBy('createdAt', descending: true).get(),
+        _db.collection('driverProfiles').orderBy('createdAt', descending: true).get(),
+        _db.collection('driverInvites').orderBy('createdAt', descending: true).get(),
+      ]);
+      buses.assignAll(results[0].docs);
+      drivers.assignAll(results[1].docs);
+      driverInvites.assignAll(results[2].docs);
     } catch (e) {
-      error.value = 'Could not load buses: $e';
+      error.value = 'Could not load fleet data: $e';
     } finally {
       isLoading.value = false;
     }
   }
 
-  Future<void> saveBus({String? id, required String busNumber,
-    required String registrationNumber, required String routeName,
-    required String driverName, required String driverPhone,
-    required bool active}) async {
+  Future<void> refreshBuses() => refreshAll();
+
+  Future<void> saveBus({
+    String? id,
+    required String busNumber,
+    required String registrationNumber,
+    required String routeName,
+    required String driverName,
+    required String driverPhone,
+    String? driverUid,
+    required bool active,
+  }) async {
+    final number = busNumber.trim();
+    final registration = registrationNumber.trim().toUpperCase();
+    if (number.isEmpty || registration.isEmpty) {
+      throw ArgumentError('Bus number and registration number are required.');
+    }
+    final duplicateNumber = await _db.collection('buses')
+        .where('busNumber', isEqualTo: number).get();
+    if (duplicateNumber.docs.any((doc) => doc.id != id)) {
+      throw ArgumentError('This bus number is already registered.');
+    }
+    final duplicateRegistration = await _db.collection('buses')
+        .where('registrationNumber', isEqualTo: registration).get();
+    if (duplicateRegistration.docs.any((doc) => doc.id != id)) {
+      throw ArgumentError('This vehicle registration number is already registered.');
+    }
+
     final data = <String, dynamic>{
-      'busNumber': busNumber.trim(),
-      'registrationNumber': registrationNumber.trim().toUpperCase(),
-      'routeName': routeName.trim(), 'driverName': driverName.trim(),
-      'driverPhone': driverPhone.trim(), 'active': active,
+      'busNumber': number,
+      'registrationNumber': registration,
+      'routeName': routeName.trim(),
+      'driverName': driverName.trim(),
+      'driverPhone': driverPhone.trim(),
+      'driverUid': (driverUid?.trim().isEmpty ?? true) ? null : driverUid!.trim(),
+      'active': active,
       'updatedAt': FieldValue.serverTimestamp(),
     };
-    final ref = FirebaseFirestore.instance.collection('buses');
+    final ref = _db.collection('buses');
+    final busRef = id == null ? ref.doc() : ref.doc(id);
     if (id == null) {
       data['createdAt'] = FieldValue.serverTimestamp();
-      await ref.add(data);
-    } else {
-      await ref.doc(id).update(data);
+      data['createdBy'] = _adminUid;
     }
-    await refreshBuses();
+    await busRef.set(data, SetOptions(merge: true));
+
+    if (driverUid != null && driverUid.trim().isNotEmpty) {
+      await _db.collection('driverProfiles').doc(driverUid).set({
+        'busId': busRef.id,
+        'busNumber': number,
+        'routeName': routeName.trim(),
+        'assignedAt': FieldValue.serverTimestamp(),
+        'assignedBy': _adminUid,
+      }, SetOptions(merge: true));
+    }
+    await refreshAll();
   }
 
   Future<void> deleteBus(String id) async {
-    await FirebaseFirestore.instance.collection('buses').doc(id).delete();
-    await refreshBuses();
+    final assigned = await _db.collection('driverProfiles')
+        .where('busId', isEqualTo: id).get();
+    if (assigned.docs.isNotEmpty) {
+      throw StateError('Reassign or remove the assigned driver before deleting this bus.');
+    }
+    await _db.collection('buses').doc(id).delete();
+    await refreshAll();
+  }
+
+  Future<void> createDriverInvite({
+    required String name,
+    required String email,
+    required String phone,
+    required String busId,
+  }) async {
+    final cleanEmail = email.trim().toLowerCase();
+    if (name.trim().isEmpty || !cleanEmail.contains('@') || busId.isEmpty) {
+      throw ArgumentError('Enter the driver name, a valid email and select a bus.');
+    }
+    final bus = await _db.collection('buses').doc(busId).get();
+    if (!bus.exists || bus.data()?['active'] != true) {
+      throw StateError('Select an active bus.');
+    }
+    final existing = await _db.collection('driverProfiles')
+        .where('email', isEqualTo: cleanEmail).limit(1).get();
+    if (existing.docs.isNotEmpty) {
+      throw StateError('A driver account already exists for this email.');
+    }
+    await _db.collection('driverInvites').doc(cleanEmail).set({
+      'name': name.trim(),
+      'email': cleanEmail,
+      'phone': phone.trim(),
+      'busId': busId,
+      'busNumber': bus.data()?['busNumber'] ?? '',
+      'routeName': bus.data()?['routeName'] ?? '',
+      'status': 'pending',
+      'createdBy': _adminUid,
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+    await refreshAll();
+  }
+
+  Future<void> assignDriver({
+    required QueryDocumentSnapshot<Map<String, dynamic>> driver,
+    required String busId,
+  }) async {
+    final bus = await _db.collection('buses').doc(busId).get();
+    if (!bus.exists || bus.data()?['active'] != true) {
+      throw StateError('Select an active bus.');
+    }
+    final batch = _db.batch();
+    batch.set(driver.reference, {
+      'busId': busId,
+      'busNumber': bus.data()?['busNumber'] ?? '',
+      'routeName': bus.data()?['routeName'] ?? '',
+      'assignedAt': FieldValue.serverTimestamp(),
+      'assignedBy': _adminUid,
+    }, SetOptions(merge: true));
+    batch.set(bus.reference, {
+      'driverUid': driver.id,
+      'driverName': driver.data()['name'] ?? '',
+      'driverPhone': driver.data()['phone'] ?? '',
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
+    await batch.commit();
+    await refreshAll();
+  }
+
+  Future<void> reviewDriver(QueryDocumentSnapshot<Map<String, dynamic>> driver,
+      {required bool approve}) async {
+    await driver.reference.update({
+      'status': approve ? 'approved' : 'rejected',
+      'approvedBy': approve ? _adminUid : null,
+      'reviewedAt': FieldValue.serverTimestamp(),
+      'approvedAt': approve ? FieldValue.serverTimestamp() : null,
+    });
+    await refreshAll();
+  }
+
+  Future<void> toggleDriver(QueryDocumentSnapshot<Map<String, dynamic>> driver) async {
+    final current = driver.data()['active'] != false;
+    await driver.reference.update({
+      'active': !current,
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+    await refreshAll();
+  }
+
+  Future<void> deleteDriver(QueryDocumentSnapshot<Map<String, dynamic>> driver) async {
+    final batch = _db.batch();
+    batch.delete(driver.reference);
+    final busesForDriver = await _db.collection('buses')
+        .where('driverUid', isEqualTo: driver.id).get();
+    for (final bus in busesForDriver.docs) {
+      batch.update(bus.reference, {
+        'driverUid': FieldValue.delete(),
+        'driverName': '',
+        'driverPhone': '',
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    }
+    await batch.commit();
+    await refreshAll();
+  }
+
+  Future<void> deleteDriverInvite(String email) async {
+    await _db.collection('driverInvites').doc(email.toLowerCase()).delete();
+    await refreshAll();
   }
 
   Future<void> inviteAdmin(String email) async {
     final value = email.trim().toLowerCase();
     if (!value.contains('@')) throw ArgumentError('Enter a valid email.');
-    await FirebaseFirestore.instance.collection('adminInvites').doc(value).set({
+    await _db.collection('adminInvites').doc(value).set({
       'email': value, 'status': 'pending',
-      'invitedBy': FirebaseAuth.instance.currentUser!.uid,
+      'invitedBy': _adminUid,
       'createdAt': FieldValue.serverTimestamp(),
       'expiresAt': Timestamp.fromDate(DateTime.now().add(const Duration(days: 7))),
     });
-  }
-
-  Future<void> reviewDriver(QueryDocumentSnapshot<Map<String, dynamic>> driver,
-      {required bool approve}) async {
-    final data = <String, dynamic>{
-      'status': approve ? 'approved' : 'rejected',
-      approve ? 'approvedAt' : 'reviewedAt': FieldValue.serverTimestamp(),
-    };
-    if (approve) data['approvedBy'] = FirebaseAuth.instance.currentUser!.uid;
-    await driver.reference.update(data);
   }
 
   Future<void> signOut() async {
