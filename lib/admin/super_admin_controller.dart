@@ -63,9 +63,25 @@ class SuperAdminController extends GetxController {
 
   Future<void> approveAdmin(QueryDocumentSnapshot<Map<String, dynamic>> item, bool approve) async {
     try {
-      await item.reference.update({'active': approve,
+      final data = item.data();
+      final subscription = data['subscription'] is Map
+          ? Map<String, dynamic>.from(data['subscription'])
+          : <String, dynamic>{};
+      final now = DateTime.now();
+      final durationDays = (subscription['durationDays'] as num?)?.toInt() ?? 30;
+      if (approve && subscription.isNotEmpty) {
+        subscription['status'] = 'active';
+        subscription['startedAt'] = Timestamp.fromDate(now);
+        subscription['expiresAt'] = Timestamp.fromDate(now.add(Duration(days: durationDays)));
+      }
+      await item.reference.update({
+        'active': approve,
         'approvalStatus': approve ? 'approved' : 'rejected',
-        (approve ? 'approvedAt' : 'rejectedAt'): FieldValue.serverTimestamp()});
+        'paymentStatus': approve ? 'verified_by_super_admin' : 'not_approved',
+        if (subscription.isNotEmpty) 'subscription': subscription,
+        (approve ? 'approvedAt' : 'rejectedAt'): FieldValue.serverTimestamp(),
+        'reviewedBy': FirebaseAuth.instance.currentUser?.uid,
+      });
       await refreshAll();
     } catch (e) { _error('Could not update administrator', e); }
   }
