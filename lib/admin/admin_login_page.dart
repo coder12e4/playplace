@@ -153,6 +153,7 @@ class _AdminLoginPageState extends State<AdminLoginPage> {
               'packageId': package.id,
               'packageName': plan['name'] ?? 'Selected package',
               'price': price,
+              'durationDays': duration,
               'maxBuses': plan['maxBuses'] ?? 1,
               'features': plan['features'] ?? [],
               'startedAt': isFree ? Timestamp.fromDate(now) : null,
