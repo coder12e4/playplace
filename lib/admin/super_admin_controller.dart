@@ -21,7 +21,7 @@ class SuperAdminController extends GetxController {
 
     // Load each collection independently. A failure in invitations or packages
     // must never prevent administrator registration requests from appearing.
-    final results = await Future.wait([
+    await Future.wait([
       _db.collection('subscriptionPackages')
           .orderBy('createdAt', descending: true).get()
           .then((value) { packages.assignAll(value.docs); })
