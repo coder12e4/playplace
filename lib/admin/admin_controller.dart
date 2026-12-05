@@ -147,8 +147,15 @@ class AdminController extends GetxController {
     required String busId,
   }) async {
     final cleanEmail = email.trim().toLowerCase();
-    if (name.trim().isEmpty || licenseId.trim().isEmpty || address.trim().isEmpty ||
-        !RegExp(r'^[^\\s@]+@[^\\s@]+\\.[^\\s@]+
+    if (name.trim().isEmpty ||
+        licenseId.trim().isEmpty ||
+        address.trim().isEmpty ||
+        !RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(cleanEmail) ||
+        password.length < 6 ||
+        busId.isEmpty) {
+      throw ArgumentError(
+        'Enter the driver name, licence ID, address, a valid email, a password of at least 6 characters, and select a bus.',
+      );
     }
     // Use a secondary Firebase app so creating the driver's account does not
     // replace the currently signed-in administrator session.
