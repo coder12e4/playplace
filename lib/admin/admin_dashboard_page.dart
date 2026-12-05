@@ -136,7 +136,11 @@ class _BusDialogState extends State<_BusDialog>{
  @override void initState(){super.initState();active=widget.data?['active']!=false;driverUid=widget.data?['driverUid']?.toString();}
  @override void dispose(){bus.dispose();reg.dispose();route.dispose();driver.dispose();phone.dispose();super.dispose();}
  Future<void>save()async{
-  if(bus.text.trim().isEmpty||reg.text.trim().isEmpty)return;setState(()=>saving=true);
+  if(bus.text.trim().isEmpty||reg.text.trim().isEmpty){
+   ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Bus number and registration number are required.')));
+   return;
+  }
+  setState(()=>saving=true);
   try {
    await Get.find<AdminController>().saveBus(id: widget.id, busNumber: bus.text,
     registrationNumber: reg.text, routeName: route.text, driverName: driver.text,
@@ -145,6 +149,8 @@ class _BusDialogState extends State<_BusDialog>{
   } catch (e) {
    if (mounted) ScaffoldMessenger.of(context).showSnackBar(
     SnackBar(content: Text('Could not save bus: $e')));
+  } finally {
+   if (mounted) setState(()=>saving=false);
   }
  }
  @override Widget build(BuildContext context)=>AlertDialog(title:Text(widget.id==null?'Register a bus':'Edit bus'),content:SizedBox(width:420,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
