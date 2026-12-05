@@ -13,7 +13,7 @@ class DriverAuthGate extends StatelessWidget {
       builder: (context, profile) {
         if (profile.connectionState == ConnectionState.waiting) return const Scaffold(body: Center(child: CircularProgressIndicator()));
         final data = profile.data?.data();
-        if (data == null || data['status'] != 'approved') return _ApprovalPendingPage(status: data?['status']?.toString() ?? 'pending');
+        if (data == null || data['status'] != 'approved' || data['active'] == false) return _ApprovalPendingPage(status: data?['active'] == false ? 'disabled' : (data?['status']?.toString() ?? 'pending'));
         return const Home();
       },
     );
@@ -41,14 +41,37 @@ class _DriverSignInPageState extends State<DriverSignInPage> {
       if (register) {
         final credential = await FirebaseAuth.instance.createUserWithEmailAndPassword(email: mail, password: pass);
         try {
-          final buses = await FirebaseFirestore.instance.collection('buses')
-            .where('busNumber', isEqualTo: busNumber).where('active', isEqualTo: true).limit(1).get();
-          if (buses.docs.isEmpty) throw Exception('Active Bus ID not found. Check with your admin.');
-          final busDoc = buses.docs.first;
+          final inviteRef = FirebaseFirestore.instance.collection('driverInvites').doc(mail);
+          final invite = await inviteRef.get();
+          final invitedBusId = invite.data()?['busId']?.toString();
+          final buses = invitedBusId != null && invitedBusId.isNotEmpty
+              ? await FirebaseFirestore.instance.collection('buses').doc(invitedBusId).get()
+              : null;
+          final fallback = buses == null
+              ? await FirebaseFirestore.instance.collection('buses')
+                  .where('busNumber', isEqualTo: busNumber)
+                  .where('active', isEqualTo: true).limit(1).get()
+              : null;
+          final busExists = buses != null ? buses.exists && buses.data()?['active'] == true
+              : fallback!.docs.isNotEmpty;
+          if (!busExists) throw Exception('No active bus or valid driver invitation was found. Check with your admin.');
+          final busId = buses?.id ?? fallback!.docs.first.id;
+          final busData = buses?.data() ?? fallback!.docs.first.data();
+          if (invite.exists && (invite.data()?['busNumber']?.toString() != busNumber)) {
+            throw Exception('Enter the Bus ID assigned in your invitation.');
+          }
           await FirebaseFirestore.instance.collection('driverProfiles').doc(credential.user!.uid).set({
-            'name': name.text.trim(), 'email': mail, 'busNumber': busNumber, 'busId': busDoc.id,
-            'status': 'pending', 'createdAt': FieldValue.serverTimestamp(),
+            'name': invite.data()?['name'] ?? name.text.trim(),
+            'email': mail,
+            'phone': invite.data()?['phone'] ?? '',
+            'busNumber': busData?['busNumber'] ?? busNumber,
+            'busId': busId,
+            'routeName': busData?['routeName'] ?? '',
+            'status': 'pending',
+            'active': true,
+            'createdAt': FieldValue.serverTimestamp(),
           });
+          if (invite.exists) await inviteRef.delete();
         } catch (error) {
           try { await credential.user?.delete(); } catch (_) { await FirebaseAuth.instance.signOut(); }
           rethrow;

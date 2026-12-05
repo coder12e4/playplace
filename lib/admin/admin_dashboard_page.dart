@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'admin_controller.dart';
+import 'admin_drivers_page.dart';
 
 class AdminDashboardPage extends GetView<AdminController> {
   const AdminDashboardPage({super.key});
@@ -11,6 +12,8 @@ class AdminDashboardPage extends GetView<AdminController> {
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: const Color(0xFFEAF8EF),
     appBar: AppBar(title: const Text('PlayPlace Admin'), actions: [
+      TextButton.icon(onPressed: () => Get.to(() => const AdminDriversPage()),
+        icon: const Icon(Icons.groups_outlined), label: const Text('Manage drivers')),
       TextButton.icon(onPressed: () => Get.dialog(const _InviteDialog()),
         icon: const Icon(Icons.person_add_alt_1), label: const Text('Invite admin')),
       IconButton(tooltip: 'Refresh dashboard', onPressed: controller.refreshBuses,
@@ -129,24 +132,42 @@ class _BusDialogState extends State<_BusDialog>{
  late final driver=TextEditingController(text:widget.data?['driverName']??'');
  late final phone=TextEditingController(text:widget.data?['driverPhone']??'');
  bool active=true,saving=false;
- @override void initState(){super.initState();active=widget.data?['active']!=false;}
+ String? driverUid;
+ @override void initState(){super.initState();active=widget.data?['active']!=false;driverUid=widget.data?['driverUid']?.toString();}
  @override void dispose(){bus.dispose();reg.dispose();route.dispose();driver.dispose();phone.dispose();super.dispose();}
  Future<void>save()async{
-  if(bus.text.trim().isEmpty||reg.text.trim().isEmpty)return;setState(()=>saving=true);
+  if(bus.text.trim().isEmpty||reg.text.trim().isEmpty){
+   ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Bus number and registration number are required.')));
+   return;
+  }
+  setState(()=>saving=true);
   try {
    await Get.find<AdminController>().saveBus(id: widget.id, busNumber: bus.text,
     registrationNumber: reg.text, routeName: route.text, driverName: driver.text,
-    driverPhone: phone.text, active: active);
+    driverPhone: phone.text, driverUid: driverUid, active: active);
    if (mounted) Navigator.pop(context);
   } catch (e) {
    if (mounted) ScaffoldMessenger.of(context).showSnackBar(
     SnackBar(content: Text('Could not save bus: $e')));
+  } finally {
+   if (mounted) setState(()=>saving=false);
   }
  }
  @override Widget build(BuildContext context)=>AlertDialog(title:Text(widget.id==null?'Register a bus':'Edit bus'),content:SizedBox(width:420,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
   TextField(controller:bus,decoration:const InputDecoration(labelText:'Bus number *')),TextField(controller:reg,decoration:const InputDecoration(labelText:'Registration number *')),
   TextField(controller:route,decoration:const InputDecoration(labelText:'Route / service name')),TextField(controller:driver,decoration:const InputDecoration(labelText:'Driver name')),
   TextField(controller:phone,keyboardType:TextInputType.phone,decoration:const InputDecoration(labelText:'Driver phone')),
+  Builder(builder: (context) {
+   final drivers=Get.find<AdminController>().drivers.where((d)=>d.data()['status']=='approved' && d.data()['active']!=false).toList();
+   return DropdownButtonFormField<String>(
+    value: drivers.any((d)=>d.id==driverUid)?driverUid:null,
+    isExpanded:true,
+    decoration:const InputDecoration(labelText:'Assigned driver (optional)'),
+    items:[const DropdownMenuItem<String>(value:null,child:Text('No driver assigned')),
+      for(final d in drivers) DropdownMenuItem(value:d.id,child:Text((d.data()['name']??d.data()['email']??d.id).toString()))],
+    onChanged:saving?null:(value)=>setState(()=>driverUid=value),
+   );
+  }),
   SwitchListTile(value:active,onChanged:(v)=>setState(()=>active=v),title:const Text('Bus is active'))]))),
   actions:[TextButton(onPressed:saving?null:()=>Navigator.pop(context),child:const Text('Cancel')),FilledButton(onPressed:saving?null:save,child:Text(saving?'Saving…':'Save'))]);
 }
