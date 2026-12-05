@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:get/get.dart';
 
 class AdminController extends GetxController {
@@ -135,36 +136,30 @@ class AdminController extends GetxController {
     await refreshAll();
   }
 
-  Future<void> createDriverInvite({
+  Future<void> createDriver({
     required String name,
     required String email,
     required String phone,
+    required String password,
     required String busId,
   }) async {
     final cleanEmail = email.trim().toLowerCase();
-    if (name.trim().isEmpty || !cleanEmail.contains('@') || busId.isEmpty) {
-      throw ArgumentError('Enter the driver name, a valid email and select a bus.');
+    if (name.trim().isEmpty || !cleanEmail.contains('@') ||
+        password.length < 6 || busId.isEmpty) {
+      throw ArgumentError('Enter a driver name, valid email, password of at least 6 characters and select a bus.');
     }
-    final bus = await _db.collection('buses').doc(busId).get();
-    if (!bus.exists || bus.data()?['active'] != true) {
-      throw StateError('Select an active bus.');
+    final callable = FirebaseFunctions.instance.httpsCallable('adminCreateDriver');
+    try {
+      await callable.call({
+        'name': name.trim(),
+        'email': cleanEmail,
+        'phone': phone.trim(),
+        'password': password,
+        'busId': busId,
+      });
+    } on FirebaseFunctionsException catch (e) {
+      throw StateError(e.message ?? 'Could not create driver account.');
     }
-    final existing = await _db.collection('driverProfiles')
-        .where('email', isEqualTo: cleanEmail).limit(1).get();
-    if (existing.docs.isNotEmpty) {
-      throw StateError('A driver account already exists for this email.');
-    }
-    await _db.collection('driverInvites').doc(cleanEmail).set({
-      'name': name.trim(),
-      'email': cleanEmail,
-      'phone': phone.trim(),
-      'busId': busId,
-      'busNumber': bus.data()?['busNumber'] ?? '',
-      'routeName': bus.data()?['routeName'] ?? '',
-      'status': 'pending',
-      'createdBy': _adminUid,
-      'createdAt': FieldValue.serverTimestamp(),
-    });
     await refreshAll();
   }
 
