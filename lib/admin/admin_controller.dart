@@ -70,12 +70,22 @@ class AdminController extends GetxController {
       throw ArgumentError('This vehicle registration number is already registered.');
     }
 
+    String assignedDriverName = driverName.trim();
+    String assignedDriverPhone = driverPhone.trim();
+    if (driverUid != null && driverUid.trim().isNotEmpty) {
+      final driver = await _db.collection('driverProfiles').doc(driverUid).get();
+      if (!driver.exists || driver.data()?['status'] != 'approved' || driver.data()?['active'] == false) {
+        throw StateError('Only an approved, enabled driver can be assigned to a bus.');
+      }
+      assignedDriverName = driver.data()?['name']?.toString() ?? assignedDriverName;
+      assignedDriverPhone = driver.data()?['phone']?.toString() ?? assignedDriverPhone;
+    }
     final data = <String, dynamic>{
       'busNumber': number,
       'registrationNumber': registration,
       'routeName': routeName.trim(),
-      'driverName': driverName.trim(),
-      'driverPhone': driverPhone.trim(),
+      'driverName': assignedDriverName,
+      'driverPhone': assignedDriverPhone,
       'driverUid': (driverUid?.trim().isEmpty ?? true) ? null : driverUid!.trim(),
       'active': active,
       'updatedAt': FieldValue.serverTimestamp(),
