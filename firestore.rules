@@ -57,7 +57,9 @@ service cloud.firestore {
     && request.resource.data.busId is string
     && request.resource.data.createdBy == request.auth.uid
     && request.resource.data.assignedBy == request.auth.uid
-    && request.resource.data.keys().hasOnly(['uid','name','email','phone','busId','busNumber','routeName','status','active','createdBy','createdAt','assignedAt','assignedBy'])
+    && request.resource.data.keys().hasOnly(['uid','name','licenseId','address','email','phone','busId','busNumber','routeName','status','active','createdBy','createdAt','assignedAt','assignedBy'])
+    && request.resource.data.licenseId is string
+    && request.resource.data.address is string
     && getAfter(/databases/$(database)/documents/buses/$(request.resource.data.busId)).data.driverUid == uid
     && getAfter(/databases/$(database)/documents/buses/$(request.resource.data.busId)).data.active == true
    ) || (
