@@ -1,8 +1,9 @@
 import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:cloud_functions/cloud_functions.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:get/get.dart';
+import '../firebase_options.dart';
 
 class AdminController extends GetxController {
   final buses = <QueryDocumentSnapshot<Map<String, dynamic>>>[].obs;
@@ -148,18 +149,78 @@ class AdminController extends GetxController {
         password.length < 6 || busId.isEmpty) {
       throw ArgumentError('Enter a driver name, valid email, password of at least 6 characters and select a bus.');
     }
-    final callable = FirebaseFunctions.instance.httpsCallable('adminCreateDriver');
+    // Use a secondary Firebase app so creating the driver's account does not
+    // replace the currently signed-in administrator session.
+    final secondaryAppName = 'playplace-driver-account-creator';
+    final secondaryApp = Firebase.apps.any((app) => app.name == secondaryAppName)
+        ? Firebase.app(secondaryAppName)
+        : await Firebase.initializeApp(
+            name: secondaryAppName,
+            options: DefaultFirebaseOptions.currentPlatform,
+          );
+    final secondaryAuth = FirebaseAuth.instanceFor(app: secondaryApp);
+    User? createdUser;
+
     try {
-      await callable.call({
-        'name': name.trim(),
-        'email': cleanEmail,
-        'phone': phone.trim(),
-        'password': password,
-        'busId': busId,
+      final credential = await secondaryAuth.createUserWithEmailAndPassword(
+        email: cleanEmail,
+        password: password,
+      );
+      createdUser = credential.user;
+      if (createdUser == null) {
+        throw StateError('Firebase did not return the new driver account.');
+      }
+      await createdUser.updateDisplayName(name.trim());
+
+      final busRef = _db.collection('buses').doc(busId);
+      final profileRef = _db.collection('driverProfiles').doc(createdUser.uid);
+      await _db.runTransaction((transaction) async {
+        final busSnapshot = await transaction.get(busRef);
+        final busData = busSnapshot.data();
+        if (!busSnapshot.exists || busData?['active'] != true) {
+          throw StateError('Select an active bus.');
+        }
+        final existingDriverUid = busData?['driverUid']?.toString() ?? '';
+        if (existingDriverUid.isNotEmpty) {
+          throw StateError('This bus already has a driver. Reassign it before creating another.');
+        }
+
+        transaction.set(profileRef, {
+          'uid': createdUser!.uid,
+          'name': name.trim(),
+          'email': cleanEmail,
+          'phone': phone.trim(),
+          'busId': busId,
+          'busNumber': busData?['busNumber'] ?? '',
+          'routeName': busData?['routeName'] ?? '',
+          'status': 'approved',
+          'active': true,
+          'createdBy': _adminUid,
+          'createdAt': FieldValue.serverTimestamp(),
+          'assignedAt': FieldValue.serverTimestamp(),
+          'assignedBy': _adminUid,
+        });
+        transaction.update(busRef, {
+          'driverUid': createdUser!.uid,
+          'driverName': name.trim(),
+          'driverPhone': phone.trim(),
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
       });
-    } on FirebaseFunctionsException catch (e) {
-      throw StateError(e.message ?? 'Could not create driver account.');
+    } catch (e) {
+      // Avoid leaving an Auth-only account if the Firestore assignment fails.
+      if (createdUser != null) {
+        try {
+          await createdUser!.delete();
+        } catch (_) {
+          // Preserve the original failure; cleanup may require a recent login.
+        }
+      }
+      rethrow;
+    } finally {
+      await secondaryAuth.signOut();
     }
+
     await refreshAll();
   }
 
