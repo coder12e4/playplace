@@ -175,6 +175,7 @@ class _AdminDetailsDialog extends StatelessWidget {
           detail('Package ID', subscription['packageId']?.toString() ?? value('packageId')),
           detail('Price', subscription['price']?.toString() ?? value('price')),
           detail('Approval', value('approvalStatus')),
+          detail('Payment status', value('paymentStatus')),
           detail('Account status', value('active')),
           detail('Registered', value('createdAt')),
           if (subscription.isNotEmpty) ...[
