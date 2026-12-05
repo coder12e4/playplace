@@ -13,7 +13,7 @@ class DriverAuthGate extends StatelessWidget {
       builder: (context, profile) {
         if (profile.connectionState == ConnectionState.waiting) return const Scaffold(body: Center(child: CircularProgressIndicator()));
         final data = profile.data?.data();
-        if (data == null || data['status'] != 'approved') return _ApprovalPendingPage(status: data?['status']?.toString() ?? 'pending');
+        if (data == null || data['status'] != 'approved' || data['active'] == false) return _ApprovalPendingPage(status: data?['active'] == false ? 'disabled' : (data?['status']?.toString() ?? 'pending'));
         return const Home();
       },
     );
