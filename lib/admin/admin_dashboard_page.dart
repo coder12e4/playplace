@@ -132,14 +132,14 @@ class _BusDialogState extends State<_BusDialog>{
  late final driver=TextEditingController(text:widget.data?['driverName']??'');
  late final phone=TextEditingController(text:widget.data?['driverPhone']??'');
  bool active=true,saving=false;
- @override void initState(){super.initState();active=widget.data?['active']!=false;}
+ @override void initState(){super.initState();active=widget.data?['active']!=false;driverUid=widget.data?['driverUid']?.toString();}
  @override void dispose(){bus.dispose();reg.dispose();route.dispose();driver.dispose();phone.dispose();super.dispose();}
  Future<void>save()async{
   if(bus.text.trim().isEmpty||reg.text.trim().isEmpty)return;setState(()=>saving=true);
   try {
    await Get.find<AdminController>().saveBus(id: widget.id, busNumber: bus.text,
     registrationNumber: reg.text, routeName: route.text, driverName: driver.text,
-    driverPhone: phone.text, active: active);
+    driverPhone: phone.text, driverUid: driverUid, active: active);
    if (mounted) Navigator.pop(context);
   } catch (e) {
    if (mounted) ScaffoldMessenger.of(context).showSnackBar(
@@ -150,6 +150,17 @@ class _BusDialogState extends State<_BusDialog>{
   TextField(controller:bus,decoration:const InputDecoration(labelText:'Bus number *')),TextField(controller:reg,decoration:const InputDecoration(labelText:'Registration number *')),
   TextField(controller:route,decoration:const InputDecoration(labelText:'Route / service name')),TextField(controller:driver,decoration:const InputDecoration(labelText:'Driver name')),
   TextField(controller:phone,keyboardType:TextInputType.phone,decoration:const InputDecoration(labelText:'Driver phone')),
+  Builder(builder: (context) {
+   final drivers=Get.find<AdminController>().drivers.where((d)=>d.data()['status']=='approved' && d.data()['active']!=false).toList();
+   return DropdownButtonFormField<String>(
+    value: drivers.any((d)=>d.id==driverUid)?driverUid:null,
+    isExpanded:true,
+    decoration:const InputDecoration(labelText:'Assigned driver (optional)'),
+    items:[const DropdownMenuItem<String>(value:null,child:Text('No driver assigned')),
+      for(final d in drivers) DropdownMenuItem(value:d.id,child:Text((d.data()['name']??d.data()['email']??d.id).toString()))],
+    onChanged:saving?null:(value)=>setState(()=>driverUid=value),
+   );
+  }),
   SwitchListTile(value:active,onChanged:(v)=>setState(()=>active=v),title:const Text('Bus is active'))]))),
   actions:[TextButton(onPressed:saving?null:()=>Navigator.pop(context),child:const Text('Cancel')),FilledButton(onPressed:saving?null:save,child:Text(saving?'Saving…':'Save'))]);
 }
