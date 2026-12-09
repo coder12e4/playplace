@@ -94,11 +94,6 @@ class AdminController extends GetxController {
     };
     final ref = _db.collection('buses');
     final busRef = id == null ? ref.doc() : ref.doc(id);
-    String? previousDriverUid;
-    if (id != null) {
-      final previousBus = await busRef.get();
-      previousDriverUid = previousBus.data()?['driverUid']?.toString();
-    }
     if (id == null) {
       data['createdAt'] = FieldValue.serverTimestamp();
       data['createdBy'] = _adminUid;
@@ -106,15 +101,6 @@ class AdminController extends GetxController {
     await busRef.set(data, SetOptions(merge: true));
 
     final selectedDriverUid = driverUid?.trim();
-    if (previousDriverUid != null && previousDriverUid.isNotEmpty &&
-        previousDriverUid != selectedDriverUid) {
-      await _db.collection('driverProfiles').doc(previousDriverUid).update({
-        'busId': FieldValue.delete(),
-        'busNumber': FieldValue.delete(),
-        'routeName': FieldValue.delete(),
-        'unassignedAt': FieldValue.serverTimestamp(),
-      });
-    }
     if (selectedDriverUid != null && selectedDriverUid.isNotEmpty) {
       await _db.collection('driverProfiles').doc(selectedDriverUid).set({
         'busId': busRef.id,
@@ -188,11 +174,6 @@ class AdminController extends GetxController {
         if (!busSnapshot.exists || busData?['active'] != true) {
           throw StateError('Select an active bus.');
         }
-        final existingDriverUid = busData?['driverUid']?.toString() ?? '';
-        if (existingDriverUid.isNotEmpty) {
-          throw StateError('This bus already has a driver. Reassign it before creating another.');
-        }
-
         transaction.set(profileRef, {
           'uid': createdUser!.uid,
           'name': name.trim(),
@@ -210,12 +191,6 @@ class AdminController extends GetxController {
           'assignedAt': FieldValue.serverTimestamp(),
           'assignedBy': _adminUid,
         });
-        transaction.update(busRef, {
-          'driverUid': createdUser!.uid,
-          'driverName': name.trim(),
-          'driverPhone': phone.trim(),
-          'updatedAt': FieldValue.serverTimestamp(),
-        });
       });
     } catch (e) {
       // Avoid leaving an Auth-only account if the Firestore assignment fails.
@@ -238,30 +213,47 @@ class AdminController extends GetxController {
     required QueryDocumentSnapshot<Map<String, dynamic>> driver,
     required String busId,
   }) async {
-    final bus = await _db.collection('buses').doc(busId).get();
-    if (!bus.exists || bus.data()?['active'] != true) {
-      throw StateError('Select an active bus.');
-    }
-    final batch = _db.batch();
-    batch.set(driver.reference, {
-      'busId': busId,
-      'busNumber': bus.data()?['busNumber'] ?? '',
-      'routeName': bus.data()?['routeName'] ?? '',
-      'assignedAt': FieldValue.serverTimestamp(),
-      'assignedBy': _adminUid,
-    }, SetOptions(merge: true));
-    batch.set(bus.reference, {
-      'driverUid': driver.id,
-      'driverName': driver.data()['name'] ?? '',
-      'driverPhone': driver.data()['phone'] ?? '',
-      'updatedAt': FieldValue.serverTimestamp(),
-    }, SetOptions(merge: true));
-    await batch.commit();
+    final busRef = _db.collection('buses').doc(busId);
+    await _db.runTransaction((transaction) async {
+      final bus = await transaction.get(busRef);
+      if (!bus.exists || bus.data()?['active'] != true) {
+        throw StateError('Select an active bus.');
+      }
+      final profile = await transaction.get(driver.reference);
+      if (!profile.exists) throw StateError('Driver profile no longer exists.');
+      final oldBusId = profile.data()?['busId']?.toString();
+      if (oldBusId != null && oldBusId.isNotEmpty && oldBusId != busId) {
+        final oldBusRef = _db.collection('buses').doc(oldBusId);
+        final oldBus = await transaction.get(oldBusRef);
+        final activeTrip = oldBus.data()?['activeTrip'];
+        if (activeTrip is Map && activeTrip['driverUid'] == driver.id &&
+            activeTrip['status'] == 'active') {
+          throw StateError('This driver is currently operating the previous bus. End that trip before reassignment.');
+        }
+      }
+      transaction.set(driver.reference, {
+        'busId': busId,
+        'busNumber': bus.data()?['busNumber'] ?? '',
+        'routeName': bus.data()?['routeName'] ?? '',
+        'assignedAt': FieldValue.serverTimestamp(),
+        'assignedBy': _adminUid,
+      }, SetOptions(merge: true));
+    });
     await refreshAll();
   }
 
   Future<void> reviewDriver(QueryDocumentSnapshot<Map<String, dynamic>> driver,
       {required bool approve}) async {
+    if (approve) {
+      final busId = driver.data()['busId']?.toString();
+      if (busId == null || busId.isEmpty) {
+        throw StateError('Assign this driver to a bus before approving the account.');
+      }
+      final bus = await _db.collection('buses').doc(busId).get();
+      if (!bus.exists || bus.data()?['active'] != true) {
+        throw StateError('The assigned bus is missing or inactive.');
+      }
+    }
     await driver.reference.update({
       'status': approve ? 'approved' : 'rejected',
       'approvedBy': approve ? _adminUid : null,
@@ -283,184 +275,23 @@ class AdminController extends GetxController {
   Future<void> deleteDriver(QueryDocumentSnapshot<Map<String, dynamic>> driver) async {
     final batch = _db.batch();
     batch.delete(driver.reference);
-    final busesForDriver = await _db.collection('buses')
-        .where('driverUid', isEqualTo: driver.id).get();
-    for (final bus in busesForDriver.docs) {
-      batch.update(bus.reference, {
-        'driverUid': FieldValue.delete(),
-        'driverName': '',
-        'driverPhone': '',
-        'updatedAt': FieldValue.serverTimestamp(),
-      });
-    }
-    await batch.commit();
-    await refreshAll();
-  }
-
-  Future<void> deleteDriverInvite(String email) async {
-    await _db.collection('driverInvites').doc(email.toLowerCase()).delete();
-    await refreshAll();
-  }
-
-  Future<void> inviteAdmin(String email) async {
-    final value = email.trim().toLowerCase();
-    if (!value.contains('@')) throw ArgumentError('Enter a valid email.');
-    await _db.collection('adminInvites').doc(value).set({
-      'email': value, 'status': 'pending',
-      'invitedBy': _adminUid,
-      'createdAt': FieldValue.serverTimestamp(),
-      'expiresAt': Timestamp.fromDate(DateTime.now().add(const Duration(days: 7))),
-    });
-  }
-
-  Future<void> signOut() async {
-    await FirebaseAuth.instance.signOut();
-    Get.offAllNamed('/admin');
-  }
-
-  @override
-  void onClose() {
-    _poller?.cancel();
-    super.onClose();
-  }
-}
-).hasMatch(cleanEmail) ||
-        password.length < 6 || busId.isEmpty) {
-      throw ArgumentError('Enter the driver name, licence ID, address, a valid email, a password of at least 6 characters, and select a bus.');
-    }
-    // Use a secondary Firebase app so creating the driver's account does not
-    // replace the currently signed-in administrator session.
-    final secondaryAppName = 'playplace-driver-account-creator';
-    final secondaryApp = Firebase.apps.any((app) => app.name == secondaryAppName)
-        ? Firebase.app(secondaryAppName)
-        : await Firebase.initializeApp(
-            name: secondaryAppName,
-            options: DefaultFirebaseOptions.currentPlatform,
-          );
-    final secondaryAuth = FirebaseAuth.instanceFor(app: secondaryApp);
-    User? createdUser;
-
-    try {
-      final credential = await secondaryAuth.createUserWithEmailAndPassword(
-        email: cleanEmail,
-        password: password,
-      );
-      createdUser = credential.user;
-      if (createdUser == null) {
-        throw StateError('Firebase did not return the new driver account.');
-      }
-      await createdUser.updateDisplayName(name.trim());
-
+    final busId = driver.data()['busId']?.toString();
+    if (busId != null && busId.isNotEmpty) {
       final busRef = _db.collection('buses').doc(busId);
-      final profileRef = _db.collection('driverProfiles').doc(createdUser.uid);
-      await _db.runTransaction((transaction) async {
-        final busSnapshot = await transaction.get(busRef);
-        final busData = busSnapshot.data();
-        if (!busSnapshot.exists || busData?['active'] != true) {
-          throw StateError('Select an active bus.');
-        }
-        final existingDriverUid = busData?['driverUid']?.toString() ?? '';
-        if (existingDriverUid.isNotEmpty) {
-          throw StateError('This bus already has a driver. Reassign it before creating another.');
-        }
-
-        transaction.set(profileRef, {
-          'uid': createdUser!.uid,
-          'name': name.trim(),
-          'email': cleanEmail,
-          'phone': phone.trim(),
-          'busId': busId,
-          'busNumber': busData?['busNumber'] ?? '',
-          'routeName': busData?['routeName'] ?? '',
-          'status': 'approved',
-          'active': true,
-          'createdBy': _adminUid,
-          'createdAt': FieldValue.serverTimestamp(),
-          'assignedAt': FieldValue.serverTimestamp(),
-          'assignedBy': _adminUid,
-        });
-        transaction.update(busRef, {
-          'driverUid': createdUser!.uid,
-          'driverName': name.trim(),
-          'driverPhone': phone.trim(),
+      final bus = await busRef.get();
+      final activeTrip = bus.data()?['activeTrip'];
+      if (activeTrip is Map && activeTrip['driverUid'] == driver.id &&
+          activeTrip['status'] == 'active') {
+        throw StateError('End this driver’s active trip before removing the account.');
+      }
+      if (bus.data()?['driverUid'] == driver.id) {
+        batch.update(busRef, {
+          'driverUid': FieldValue.delete(),
+          'driverName': '',
+          'driverPhone': '',
           'updatedAt': FieldValue.serverTimestamp(),
         });
-      });
-    } catch (e) {
-      // Avoid leaving an Auth-only account if the Firestore assignment fails.
-      if (createdUser != null) {
-        try {
-          await createdUser!.delete();
-        } catch (_) {
-          // Preserve the original failure; cleanup may require a recent login.
-        }
       }
-      rethrow;
-    } finally {
-      await secondaryAuth.signOut();
-    }
-
-    await refreshAll();
-  }
-
-  Future<void> assignDriver({
-    required QueryDocumentSnapshot<Map<String, dynamic>> driver,
-    required String busId,
-  }) async {
-    final bus = await _db.collection('buses').doc(busId).get();
-    if (!bus.exists || bus.data()?['active'] != true) {
-      throw StateError('Select an active bus.');
-    }
-    final batch = _db.batch();
-    batch.set(driver.reference, {
-      'busId': busId,
-      'busNumber': bus.data()?['busNumber'] ?? '',
-      'routeName': bus.data()?['routeName'] ?? '',
-      'assignedAt': FieldValue.serverTimestamp(),
-      'assignedBy': _adminUid,
-    }, SetOptions(merge: true));
-    batch.set(bus.reference, {
-      'driverUid': driver.id,
-      'driverName': driver.data()['name'] ?? '',
-      'driverPhone': driver.data()['phone'] ?? '',
-      'updatedAt': FieldValue.serverTimestamp(),
-    }, SetOptions(merge: true));
-    await batch.commit();
-    await refreshAll();
-  }
-
-  Future<void> reviewDriver(QueryDocumentSnapshot<Map<String, dynamic>> driver,
-      {required bool approve}) async {
-    await driver.reference.update({
-      'status': approve ? 'approved' : 'rejected',
-      'approvedBy': approve ? _adminUid : null,
-      'reviewedAt': FieldValue.serverTimestamp(),
-      'approvedAt': approve ? FieldValue.serverTimestamp() : null,
-    });
-    await refreshAll();
-  }
-
-  Future<void> toggleDriver(QueryDocumentSnapshot<Map<String, dynamic>> driver) async {
-    final current = driver.data()['active'] != false;
-    await driver.reference.update({
-      'active': !current,
-      'updatedAt': FieldValue.serverTimestamp(),
-    });
-    await refreshAll();
-  }
-
-  Future<void> deleteDriver(QueryDocumentSnapshot<Map<String, dynamic>> driver) async {
-    final batch = _db.batch();
-    batch.delete(driver.reference);
-    final busesForDriver = await _db.collection('buses')
-        .where('driverUid', isEqualTo: driver.id).get();
-    for (final bus in busesForDriver.docs) {
-      batch.update(bus.reference, {
-        'driverUid': FieldValue.delete(),
-        'driverName': '',
-        'driverPhone': '',
-        'updatedAt': FieldValue.serverTimestamp(),
-      });
     }
     await batch.commit();
     await refreshAll();
