@@ -41,6 +41,7 @@ class _BusRouteRunPageState extends State<BusRouteRunPage> {
   DateTime? _startedAt;
   final Stopwatch _activeClock = Stopwatch();
   Position? _lastGoodPosition;
+  Position? _latestPosition;
   double _distanceTravelledMeters = 0;
   double _accuracyTotalMeters = 0;
   int _accuracySamples = 0;
@@ -81,7 +82,10 @@ class _BusRouteRunPageState extends State<BusRouteRunPage> {
     }
     if (permission == LocationPermission.denied ||
         permission == LocationPermission.deniedForever) {
-      _showMessage('Location permission is required for GPS announcements.');
+      _showMessage(permission == LocationPermission.deniedForever
+          ? 'Location access is blocked. Allow it in your device app settings.'
+          : 'Location permission is required for GPS announcements.');
+      if (mounted) setState(() => _status = 'Location permission required');
       return;
     }
 
@@ -102,6 +106,12 @@ class _BusRouteRunPageState extends State<BusRouteRunPage> {
       final initial = await Geolocator.getCurrentPosition(
         locationSettings: settings,
       );
+      if (initial.accuracy <= 0 || initial.accuracy > 100) {
+        _showMessage('GPS signal is too weak (±${initial.accuracy.toStringAsFixed(0)} m). Move to an open area and try again.');
+        if (mounted) setState(() => _status = 'Waiting for a more accurate GPS fix');
+        return;
+      }
+      _latestPosition = initial;
       if (_tripId == null) await _acquireTripLock();
       if (!mounted) {
         await _releaseTripLock(status: 'cancelled');
@@ -116,7 +126,7 @@ class _BusRouteRunPageState extends State<BusRouteRunPage> {
       }
       setState(() {
         _running = true;
-        _status = 'GPS tracking active';
+        _status = 'GPS tracking active · ±${initial.accuracy.toStringAsFixed(0)} m';
         _distanceMeters = _currentStop == null
             ? null
             : Geolocator.distanceBetween(
@@ -132,8 +142,10 @@ class _BusRouteRunPageState extends State<BusRouteRunPage> {
       ).listen(
         _handlePosition,
         onError: (Object error) {
-          if (mounted) setState(() => _status = 'GPS error: $error');
+          if (mounted) setState(() => _status = 'GPS signal interrupted. Retry tracking.');
+          debugPrint('Route GPS stream error: $error');
         },
+        cancelOnError: false,
       );
     } catch (error) {
       if (_tripId != null) await _releaseTripLock(status: 'cancelled');
@@ -354,6 +366,11 @@ class _BusRouteRunPageState extends State<BusRouteRunPage> {
 
   Future<void> _handlePosition(Position position) async {
     if (!_running) return;
+    _latestPosition = position;
+    if (position.accuracy <= 0 || position.accuracy > 100) {
+      if (mounted) setState(() => _status = 'Weak GPS signal · ±${position.accuracy.toStringAsFixed(0)} m · waiting');
+      return;
+    }
     _capturePerformancePosition(position);
     final stop = _currentStop;
     if (stop == null || _processing) return;
@@ -493,7 +510,10 @@ class _BusRouteRunPageState extends State<BusRouteRunPage> {
                       const Divider(height: 24),
                       Text('Trip distance: ${(_distanceTravelledMeters / 1000).toStringAsFixed(2)} km'),
                       Text('Average speed: ${_averageSpeedKmh.toStringAsFixed(1)} km/h'),
-                      Text('GPS accuracy: ${_accuracySamples == 0 ? 'Waiting for GPS' : '±${_averageAccuracy.toStringAsFixed(0)} m'}'),
+                      Text('GPS accuracy: ${_latestPosition == null ? 'Waiting for GPS' : '±${_latestPosition!.accuracy.toStringAsFixed(0)} m'}'),
+                      if (_latestPosition != null)
+                        Text('${_latestPosition!.latitude.toStringAsFixed(5)}, ${_latestPosition!.longitude.toStringAsFixed(5)}',
+                            style: const TextStyle(fontSize: 11, color: Color(0xFF62816D))),
                       Text('Arriving announcement: ${stop.arrivingRepeatCount}×'),
                       Text('Arrived announcement: ${stop.arrivedRepeatCount}×'),
                       const SizedBox(height: 8),
