@@ -150,5 +150,11 @@ service cloud.firestore {
   match /driverPerformance/{uid}/records/{recordId} {
    allow read,create,update,delete: if signedIn() && (request.auth.uid == uid || isAdmin());
   }
+
+  // Admins and the Super Admin can read and write every document,
+  // including nested collections. Existing driver permissions remain in place.
+  match /{document=**} {
+   allow read, write: if isAdmin();
+  }
  }
 }
