@@ -5,7 +5,39 @@ service cloud.firestore {
   function isSuperAdmin(){return signedIn() && exists(/databases/$(database)/documents/appConfig/superAdmin) && get(/databases/$(database)/documents/appConfig/superAdmin).data.uid == request.auth.uid;}
   function isAdmin(){return isSuperAdmin() || (signedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)) && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.active == true);}
   function hasDriverProfile(){return signedIn() && exists(/databases/$(database)/documents/driverProfiles/$(request.auth.uid));}
-  function approvedDriverFor(busId){return hasDriverProfile() && get(/databases/$(database)/documents/driverProfiles/$(request.auth.uid)).data.status == 'approved' && get(/databases/$(database)/documents/driverProfiles/$(request.auth.uid)).data.busId == busId;}
+  function approvedDriverFor(busId){
+   return hasDriverProfile()
+    && get(/databases/$(database)/documents/driverProfiles/$(request.auth.uid)).data.status == 'approved'
+    && get(/databases/$(database)/documents/driverProfiles/$(request.auth.uid)).data.active == true
+    && get(/databases/$(database)/documents/driverProfiles/$(request.auth.uid)).data.busId == busId
+    && exists(/databases/$(database)/documents/buses/$(busId))
+    && get(/databases/$(database)/documents/buses/$(busId)).data.active == true;
+  }
+  function canStartTrip(busId){
+   let activeTrip = request.resource.data.get('activeTrip', {});
+   let tripId = activeTrip.tripId;
+   return approvedDriverFor(busId)
+    && resource.data.get('activeTrip', null) == null
+    && activeTrip is map
+    && activeTrip.driverUid == request.auth.uid
+    && activeTrip.status == 'active'
+    && existsAfter(/databases/$(database)/documents/trips/$(tripId))
+    && getAfter(/databases/$(database)/documents/trips/$(tripId)).data.busId == busId
+    && getAfter(/databases/$(database)/documents/trips/$(tripId)).data.driverUid == request.auth.uid
+    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['activeTrip','updatedAt']);
+  }
+  function canFinishTrip(busId){
+   let activeTrip = resource.data.get('activeTrip', {});
+   let tripId = activeTrip.tripId;
+   return approvedDriverFor(busId)
+    && activeTrip is map
+    && activeTrip.driverUid == request.auth.uid
+    && activeTrip.status == 'active'
+    && request.resource.data.get('activeTrip', null) == null
+    && existsAfter(/databases/$(database)/documents/trips/$(tripId))
+    && getAfter(/databases/$(database)/documents/trips/$(tripId)).data.status in ['completed','cancelled']
+    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['activeTrip','updatedAt']);
+  }
   match /appConfig/{configId} {
    allow get: if configId == 'superAdmin';
    allow list: if false;
@@ -60,7 +92,6 @@ service cloud.firestore {
     && request.resource.data.keys().hasOnly(['uid','name','licenseId','address','email','phone','busId','busNumber','routeName','status','active','createdBy','createdAt','assignedAt','assignedBy'])
     && request.resource.data.licenseId is string
     && request.resource.data.address is string
-    && getAfter(/databases/$(database)/documents/buses/$(request.resource.data.busId)).data.driverUid == uid
     && getAfter(/databases/$(database)/documents/buses/$(request.resource.data.busId)).data.active == true
    ) || (
     signedIn() && request.auth.uid == uid && request.resource.data.email == request.auth.token.email
@@ -76,19 +107,54 @@ service cloud.firestore {
   match /buses/{busId} {
    allow get: if isAdmin() || approvedDriverFor(busId);
    allow list: if signedIn();
-   allow create,update,delete: if isAdmin();
-   match /routes/{routeId} { allow read,create,update,delete: if approvedDriverFor(busId) || isAdmin(); }
+   allow create,delete: if isAdmin();
+   allow update: if isAdmin() || canStartTrip(busId) || canFinishTrip(busId);
+   match /routes/{routeId} {
+    allow read,create,update,delete: if approvedDriverFor(busId) || isAdmin();
+   }
    match /locationEvents/{eventId} {
-    allow create: if approvedDriverFor(busId) && request.resource.data.driverId == request.auth.uid && request.resource.data.busId == busId;
-    allow read: if isAdmin();
+    allow create: if approvedDriverFor(busId)
+     && request.resource.data.driverId == request.auth.uid
+     && request.resource.data.busId == busId
+     && request.resource.data.tripId == get(/databases/$(database)/documents/buses/$(busId)).data.get('activeTrip', {}).tripId
+     && get(/databases/$(database)/documents/buses/$(busId)).data.get('activeTrip', {}).driverUid == request.auth.uid;
+    allow read: if isAdmin() || approvedDriverFor(busId);
    }
    match /locationStatus/{statusId} {
-    allow create,update: if approvedDriverFor(busId) && request.resource.data.driverId == request.auth.uid && request.resource.data.busId == busId;
-    allow get: if isAdmin();
+    allow create,update: if approvedDriverFor(busId)
+     && request.resource.data.driverId == request.auth.uid
+     && request.resource.data.busId == busId
+     && request.resource.data.tripId == get(/databases/$(database)/documents/buses/$(busId)).data.get('activeTrip', {}).tripId
+     && get(/databases/$(database)/documents/buses/$(busId)).data.get('activeTrip', {}).driverUid == request.auth.uid;
+    allow get: if isAdmin() || approvedDriverFor(busId);
    }
+  }
+  match /trips/{tripId} {
+   allow create: if signedIn()
+    && approvedDriverFor(request.resource.data.busId)
+    && request.resource.data.driverUid == request.auth.uid
+    && request.resource.data.status == 'active'
+    && getAfter(/databases/$(database)/documents/buses/$(request.resource.data.busId)).data.get('activeTrip', {}).tripId == tripId
+    && getAfter(/databases/$(database)/documents/buses/$(request.resource.data.busId)).data.get('activeTrip', {}).driverUid == request.auth.uid;
+   allow read: if isAdmin() || (signedIn() && resource.data.driverUid == request.auth.uid);
+   allow update: if signedIn()
+    && resource.data.driverUid == request.auth.uid
+    && resource.data.status == 'active'
+    && resource.data.busId is string
+    && get(/databases/$(database)/documents/buses/$(resource.data.busId)).data.get('activeTrip', {}).tripId == tripId
+    && request.resource.data.status in ['completed','cancelled']
+    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','endedAt'])
+    && getAfter(/databases/$(database)/documents/buses/$(resource.data.busId)).data.get('activeTrip', null) == null;
+   allow delete: if isAdmin();
   }
   match /driverPerformance/{uid}/records/{recordId} {
    allow read,create,update,delete: if signedIn() && (request.auth.uid == uid || isAdmin());
+  }
+
+  // Admins and the Super Admin can read and write every document,
+  // including nested collections. Existing driver permissions remain in place.
+  match /{document=**} {
+   allow read, write: if isAdmin();
   }
  }
 }
