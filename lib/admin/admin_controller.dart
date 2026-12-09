@@ -79,6 +79,15 @@ class AdminController extends GetxController {
       if (!driver.exists || driver.data()?['status'] != 'approved' || driver.data()?['active'] == false) {
         throw StateError('Only an approved, enabled driver can be assigned to a bus.');
       }
+      final oldBusId = driver.data()?['busId']?.toString();
+      if (oldBusId != null && oldBusId.isNotEmpty && oldBusId != id) {
+        final oldBus = await _db.collection('buses').doc(oldBusId).get();
+        final activeTrip = oldBus.data()?['activeTrip'];
+        if (activeTrip is Map && activeTrip['driverUid'] == driverUid &&
+            activeTrip['status'] == 'active') {
+          throw StateError('This driver is currently operating another bus. End that trip before changing the assignment.');
+        }
+      }
       assignedDriverName = driver.data()?['name']?.toString() ?? assignedDriverName;
       assignedDriverPhone = driver.data()?['phone']?.toString() ?? assignedDriverPhone;
     }
