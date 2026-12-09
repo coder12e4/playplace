@@ -507,6 +507,54 @@ class _HomeState extends State<Home> {
     }
   }
 
+  Widget _driverQuickAction({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required VoidCallback onTap,
+  }) {
+    return Material(
+      color: Colors.white.withOpacity(0.78),
+      borderRadius: BorderRadius.circular(18),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: const Color(0xFF80B996).withOpacity(0.28)),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFDDF4E5),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(icon, color: const Color(0xFF328B55), size: 21),
+              ),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12)),
+                    const SizedBox(height: 2),
+                    Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 10, color: Color(0xFF62816D))),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Obx(() {
@@ -514,7 +562,7 @@ class _HomeState extends State<Home> {
       final nextIndex = routeProgress.nextIndex.value;
       return Scaffold(
       appBar: AppBar(
-        title: const Text('PlayPlace'),
+        title: const Text('Driver dashboard'),
         actions: [
           IconButton(
             tooltip: 'Bus routes',
@@ -549,7 +597,104 @@ class _HomeState extends State<Home> {
         child: Column(
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
+              padding: const EdgeInsets.fromLTRB(14, 10, 14, 6),
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.fromLTRB(20, 18, 18, 18),
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [Color(0xFF287A4A), Color(0xFF55B879)],
+                  ),
+                  borderRadius: BorderRadius.circular(24),
+                  boxShadow: [
+                    BoxShadow(
+                      color: const Color(0xFF328B55).withOpacity(0.18),
+                      blurRadius: 18,
+                      offset: const Offset(0, 8),
+                    ),
+                  ],
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'YOUR JOURNEY,',
+                            style: TextStyle(
+                              color: Color(0xFFD7F4E0),
+                              fontSize: 11,
+                              letterSpacing: 1.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 5),
+                          const Text(
+                            'Drive smarter.\nArrive on time.',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 22,
+                              height: 1.12,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            '${triggers.length} saved location${triggers.length == 1 ? '' : 's'} · PlayPlace driver',
+                            style: const TextStyle(color: Color(0xFFE2F5E8), fontSize: 12),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Container(
+                      width: 74,
+                      height: 74,
+                      decoration: BoxDecoration(
+                        color: Colors.white.withOpacity(0.16),
+                        borderRadius: BorderRadius.circular(24),
+                        border: Border.all(color: Colors.white.withOpacity(0.22)),
+                      ),
+                      child: const Icon(Icons.directions_bus_rounded, size: 42, color: Colors.white),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 6, 14, 2),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: _driverQuickAction(
+                      icon: Icons.alt_route_rounded,
+                      title: 'Bus routes',
+                      subtitle: 'View & run routes',
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => const BusRoutesPage()),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: _driverQuickAction(
+                      icon: Icons.calendar_month_rounded,
+                      title: 'Performance',
+                      subtitle: 'Trips & calendar',
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => const DriverCalendarPage()),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(22),
                 child: BackdropFilter(
@@ -607,7 +752,27 @@ class _HomeState extends State<Home> {
             ),
             Expanded(
               child: triggers.isEmpty
-                  ? const Center(child: Text('No saved stops yet. Tap + to add your first stop.'))
+                  ? Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(28),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: 76, height: 76,
+                              decoration: BoxDecoration(color: const Color(0xFFDDF4E5), borderRadius: BorderRadius.circular(24)),
+                              child: const Icon(Icons.add_location_alt_rounded, size: 38, color: Color(0xFF328B55)),
+                            ),
+                            const SizedBox(height: 14),
+                            const Text('Your saved stops will appear here', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+                            const SizedBox(height: 6),
+                            const Text('Add a location and PlayPlace can announce when you approach or arrive.', textAlign: TextAlign.center, style: TextStyle(color: Color(0xFF62816D), fontSize: 12)),
+                            const SizedBox(height: 14),
+                            FilledButton.icon(onPressed: _add, icon: const Icon(Icons.add_location_alt), label: const Text('Add first stop')),
+                          ],
+                        ),
+                      ),
+                    )
                   : ReorderableListView.builder(
                       padding: const EdgeInsets.only(bottom: 12),
                       itemCount: triggers.length,
