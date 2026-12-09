@@ -47,6 +47,7 @@ class _BusRouteRunPageState extends State<BusRouteRunPage> {
   bool _recordSaved = false;
   String? _busId;
   String? _driverName;
+  String? _tripId;
 
   double get _averageAccuracy => _accuracySamples == 0 ? 0 : _accuracyTotalMeters / _accuracySamples;
   double get _averageSpeedKmh => _activeClock.elapsed.inSeconds == 0 ? 0 :
@@ -58,6 +59,9 @@ class _BusRouteRunPageState extends State<BusRouteRunPage> {
   @override
   void dispose() {
     _positionSubscription?.cancel();
+    if (_tripId != null) {
+      unawaited(_releaseTripLock(status: 'cancelled'));
+    }
     _player.dispose();
     _tts.stop();
     super.dispose();
@@ -98,6 +102,7 @@ class _BusRouteRunPageState extends State<BusRouteRunPage> {
       final initial = await Geolocator.getCurrentPosition(
         locationSettings: settings,
       );
+      await _acquireTripLock();
       if (!mounted) return;
       _startedAt ??= DateTime.now();
       _activeClock.start();
@@ -128,6 +133,7 @@ class _BusRouteRunPageState extends State<BusRouteRunPage> {
         },
       );
     } catch (error) {
+      if (_tripId != null) await _releaseTripLock(status: 'cancelled');
       _showMessage('Could not start GPS tracking: $error');
     }
   }
@@ -153,6 +159,7 @@ class _BusRouteRunPageState extends State<BusRouteRunPage> {
     await _player.stop();
     _activeClock.stop();
     await _savePerformanceRecord();
+    await _releaseTripLock(status: 'completed');
     if (mounted) {
       setState(() {
         _running = false;
@@ -221,8 +228,89 @@ class _BusRouteRunPageState extends State<BusRouteRunPage> {
     final uid = FirebaseAuth.instance.currentUser?.uid;
     if (uid == null) return;
     final profile = await FirebaseFirestore.instance.collection('driverProfiles').doc(uid).get();
-    _busId = profile.data()?['busId']?.toString();
-    _driverName = profile.data()?['name']?.toString();
+    final data = profile.data();
+    if (data == null || data['status'] != 'approved' || data['active'] == false) {
+      throw StateError('Your driver account is not approved or is disabled.');
+    }
+    _busId = data['busId']?.toString();
+    _driverName = data['name']?.toString();
+    if (_busId == null || _busId!.isEmpty) {
+      throw StateError('Your driver account is not assigned to a bus.');
+    }
+  }
+
+  Future<void> _acquireTripLock() async {
+    final busId = _busId;
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (busId == null || uid == null) {
+      throw StateError('Driver or bus information is missing. Sign in again.');
+    }
+    final db = FirebaseFirestore.instance;
+    final busRef = db.collection('buses').doc(busId);
+    final tripRef = db.collection('trips').doc();
+    await db.runTransaction((transaction) async {
+      final bus = await transaction.get(busRef);
+      final busData = bus.data();
+      if (!bus.exists || busData?['active'] != true) {
+        throw StateError('This bus is inactive or no longer available.');
+      }
+      final activeTrip = busData?['activeTrip'];
+      if (activeTrip is Map && activeTrip['status'] == 'active') {
+        final activeDriver = activeTrip['driverName']?.toString() ?? 'another driver';
+        throw StateError('This bus is already in use by $activeDriver. End that trip before starting another.');
+      }
+      transaction.update(busRef, {
+        'activeTrip': {
+          'tripId': tripRef.id,
+          'driverUid': uid,
+          'driverName': _driverName ?? 'Driver',
+          'routeName': widget.route.name,
+          'status': 'active',
+          'startedAt': FieldValue.serverTimestamp(),
+        },
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+      transaction.set(tripRef, {
+        'busId': busId,
+        'driverUid': uid,
+        'driverName': _driverName ?? 'Driver',
+        'routeName': widget.route.name,
+        'status': 'active',
+        'startedAt': FieldValue.serverTimestamp(),
+      });
+    });
+    _tripId = tripRef.id;
+  }
+
+  Future<void> _releaseTripLock({String status = 'completed'}) async {
+    final tripId = _tripId;
+    final busId = _busId;
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (tripId == null || busId == null || uid == null) return;
+    final db = FirebaseFirestore.instance;
+    final busRef = db.collection('buses').doc(busId);
+    final tripRef = db.collection('trips').doc(tripId);
+    try {
+      await db.runTransaction((transaction) async {
+        final bus = await transaction.get(busRef);
+        final trip = await transaction.get(tripRef);
+        if (!trip.exists || trip.data()?['driverUid'] != uid) return;
+        final activeTrip = bus.data()?['activeTrip'];
+        if (bus.exists && activeTrip is Map && activeTrip['tripId'] == tripId &&
+            activeTrip['driverUid'] == uid) {
+          transaction.update(busRef, {
+            'activeTrip': null,
+            'updatedAt': FieldValue.serverTimestamp(),
+          });
+          transaction.update(tripRef, {
+            'status': status,
+            'endedAt': FieldValue.serverTimestamp(),
+          });
+        }
+      });
+    } finally {
+      _tripId = null;
+    }
   }
 
   Future<void> _reportStopReached(BusStop stop, Position position) async {
@@ -231,6 +319,7 @@ class _BusRouteRunPageState extends State<BusRouteRunPage> {
     if (busId == null || uid == null) return;
     final event = <String, dynamic>{
       'eventType': 'stop_reached', 'busId': busId, 'driverId': uid,
+      'tripId': _tripId,
       'driverName': _driverName ?? FirebaseAuth.instance.currentUser?.email ?? 'Driver',
       'routeName': widget.route.name, 'stopName': stop.name,
       'latitude': position.latitude, 'longitude': position.longitude,
@@ -322,6 +411,7 @@ class _BusRouteRunPageState extends State<BusRouteRunPage> {
         if (_finished) {
           _activeClock.stop();
           await _savePerformanceRecord();
+          await _releaseTripLock(status: 'completed');
         }
       }
     } finally {
