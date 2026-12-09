@@ -695,7 +695,7 @@ class _AddPageState extends State<AddPage> {
   String? recordingWhich; // 'arrive' | 'approach' | null
   bool get recording => recordingWhich != null;
   double approachRadius = 400;
-  LatLng? center;
+  LatLng? center = const LatLng(10.0, 76.3);
   LatLng? point;
   double radius = 150;
 
@@ -773,19 +773,13 @@ class _AddPageState extends State<AddPage> {
   Future<void> _locate() async {
     try {
       final enabled = await Geolocator.isLocationServiceEnabled();
-      if (!enabled) {
-        if (mounted) setState(() => center = null);
-        return;
-      }
+      if (!enabled) return;
       var permission = await Geolocator.checkPermission();
       if (permission == LocationPermission.denied) {
         permission = await Geolocator.requestPermission();
       }
       if (permission == LocationPermission.denied ||
-          permission == LocationPermission.deniedForever) {
-        if (mounted) setState(() => center = null);
-        return;
-      }
+          permission == LocationPermission.deniedForever) return;
       final p = await Geolocator.getCurrentPosition(
         locationSettings: const LocationSettings(
           accuracy: LocationAccuracy.best,
@@ -800,7 +794,7 @@ class _AddPageState extends State<AddPage> {
       });
     } catch (error) {
       debugPrint('Initial map location unavailable: $error');
-      if (mounted) setState(() => center = null);
+      // Keep the map's default regional view; never fabricate a GPS point.
     }
   }
 
@@ -1053,7 +1047,7 @@ class _AddPageState extends State<AddPage> {
                 initialCenter: center!,
                 initialZoom: 16,
                 onMapReady: () => mapReady = true,
-                onTap: (_, p) => setState(() => point = p),
+                onTap: (_, p) => setState(() { point = p; currentPosition = null; }),
               ),
               children: [
                 TileLayer(
