@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'admin_controller.dart';
 import 'admin_drivers_page.dart';
+import 'admin_profile_page.dart';
 
 class AdminDashboardPage extends GetView<AdminController> {
   const AdminDashboardPage({super.key});
@@ -12,6 +13,8 @@ class AdminDashboardPage extends GetView<AdminController> {
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: const Color(0xFFEAF8EF),
     appBar: AppBar(title: const Text('PlayPlace Admin'), actions: [
+      TextButton.icon(onPressed: () => Get.to(() => const AdminProfilePage()),
+        icon: const Icon(Icons.account_circle_outlined), label: const Text('My profile')),
       TextButton.icon(onPressed: () => Get.to(() => const AdminDriversPage()),
         icon: const Icon(Icons.groups_outlined), label: const Text('Manage drivers')),
       TextButton.icon(onPressed: () => Get.dialog(const _InviteDialog()),
