@@ -75,7 +75,9 @@ class AdminProfilePage extends GetView<AdminController> {
                 final now = DateTime.now();
                 final daysRemaining = expiryDate == null
                     ? null
-                    : expiryDate.difference(DateTime(now.year, now.month, now.day)).inDays;
+                    : DateTime(expiryDate.year, expiryDate.month, expiryDate.day)
+                        .difference(DateTime(now.year, now.month, now.day)).inDays;
+                final isExpired = expiryDate != null && expiryDate.isBefore(now);
                 final expiryText = expiryDate == null
                     ? 'Not assigned'
                     : _date(expiryDate);
@@ -85,9 +87,7 @@ class AdminProfilePage extends GetView<AdminController> {
                     : 'Not started';
                 final storedStatus = subscription['status']?.toString() ??
                     (data['active'] == true ? 'active' : 'pending');
-                final status = daysRemaining != null && daysRemaining < 0
-                    ? 'expired'
-                    : storedStatus;
+                final status = isExpired ? 'expired' : storedStatus;
                 final name = data['name']?.toString().trim().isNotEmpty == true
                     ? data['name'].toString()
                     : (user.displayName?.trim().isNotEmpty == true
@@ -192,7 +192,7 @@ class AdminProfilePage extends GetView<AdminController> {
                             contentPadding: EdgeInsets.zero,
                             leading: const Icon(Icons.person_outline, color: _green),
                             title: Text((driver.data()['name'] ?? driver.data()['email'] ?? 'Driver').toString()),
-                            subtitle: Text('${driver.data()['email'] ?? 'No email'} · ${driver.data()['phone'] ?? 'No phone'}\\nBus: ${driver.data()['busNumber'] ?? 'Not assigned'} · ${driver.data()['routeName'] ?? 'No route'}'),
+                            subtitle: Text('${driver.data()['email'] ?? 'No email'} · ${driver.data()['phone'] ?? 'No phone'}\nBus: ${driver.data()['busNumber'] ?? 'Not assigned'} · ${driver.data()['routeName'] ?? 'No route'}'),
                             isThreeLine: true,
                             trailing: Text(
                               (driver.data()['status'] ?? 'pending').toString(),
@@ -238,8 +238,10 @@ class AdminProfilePage extends GetView<AdminController> {
                         label: 'Time remaining',
                         value: daysRemaining == null
                             ? 'Not available'
-                            : daysRemaining < 0
-                                ? 'Expired ${daysRemaining.abs()} days ago'
+                            : isExpired
+                                ? (daysRemaining == 0
+                                    ? 'Expired today'
+                                    : 'Expired ${daysRemaining.abs()} days ago')
                                 : daysRemaining == 0
                                     ? 'Expires today'
                                     : '$daysRemaining days remaining',
@@ -248,11 +250,11 @@ class AdminProfilePage extends GetView<AdminController> {
                         Padding(
                           padding: const EdgeInsets.only(top: 10),
                           child: Text(
-                            daysRemaining < 0
+                            isExpired
                                 ? 'Your package has expired. Contact the Super Admin to renew it.'
                                 : 'Your package expires soon. Contact the Super Admin for renewal.',
                             style: TextStyle(
-                              color: daysRemaining < 0 ? Colors.redAccent : Colors.orange.shade800,
+                              color: isExpired ? Colors.redAccent : Colors.orange.shade800,
                               fontWeight: FontWeight.w700,
                             ),
                           ),
