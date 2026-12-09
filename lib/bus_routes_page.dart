@@ -165,16 +165,41 @@ class _BusRoutesPageState extends State<BusRoutesPage> {
   }
   Future<void> _centerOnCurrentLocation() async {
     try {
-      final permission = await Geolocator.checkPermission();
+      final enabled = await Geolocator.isLocationServiceEnabled();
+      if (!enabled) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Turn on device location to center the map on your position.')),
+        );
+        return;
+      }
+      var permission = await Geolocator.checkPermission();
       if (permission == LocationPermission.denied) {
-        await Geolocator.requestPermission();
+        permission = await Geolocator.requestPermission();
       }
-      final position = await Geolocator.getCurrentPosition();
-      if (mounted) {
-        setState(() => _mapCenter = LatLng(position.latitude, position.longitude));
+      if (permission == LocationPermission.denied ||
+          permission == LocationPermission.deniedForever) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(permission == LocationPermission.deniedForever
+              ? 'Allow location access for PlayPlace in app settings.'
+              : 'Location permission is required to find your position.')),
+        );
+        return;
       }
-    } catch (_) {
-      // The driver can still select route points manually on the map.
+      final position = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.best,
+          timeLimit: Duration(seconds: 25),
+        ),
+      );
+      if (!mounted) return;
+      setState(() => _mapCenter = LatLng(position.latitude, position.longitude));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Map centered on your location · accuracy ±${position.accuracy.toStringAsFixed(0)} m')),
+      );
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not fetch current location: $error')),
+      );
     }
   }
 
@@ -420,6 +445,14 @@ class _BusRoutesPageState extends State<BusRoutesPage> {
           const SizedBox(height: 12),
           Text('Choose what to place, then tap the map',
               style: Theme.of(context).textTheme.titleSmall),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              onPressed: _centerOnCurrentLocation,
+              icon: const Icon(Icons.my_location),
+              label: const Text('Center map on me'),
+            ),
+          ),
           Wrap(
             spacing: 8,
             children: [
