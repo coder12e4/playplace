@@ -162,7 +162,7 @@ class _BusDialogState extends State<_BusDialog>{
    return DropdownButtonFormField<String>(
     value: drivers.any((d)=>d.id==driverUid)?driverUid:null,
     isExpanded:true,
-    decoration:const InputDecoration(labelText:'Assigned driver (optional)'),
+    decoration:const InputDecoration(labelText:'Primary driver (optional)'),
     items:[const DropdownMenuItem<String>(value:null,child:Text('No driver assigned')),
       for(final d in drivers) DropdownMenuItem(value:d.id,child:Text((d.data()['name']??d.data()['email']??d.id).toString()))],
     onChanged:saving?null:(value)=>setState(()=>driverUid=value),
