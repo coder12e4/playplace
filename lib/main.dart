@@ -58,6 +58,7 @@ import 'driver_calendar_page.dart';
 import 'admin/admin_gate.dart';
 import 'driver_auth_gate.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'firebase_options.dart';
 
 
@@ -507,6 +508,46 @@ class _HomeState extends State<Home> {
     }
   }
 
+  Future<void> _confirmDriverSignOut() async {
+    final shouldSignOut = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        icon: const Icon(Icons.logout_rounded, color: Color(0xFF328B55), size: 32),
+        title: const Text('Sign out of PlayPlace?'),
+        content: const Text(
+          'Are you sure you want to sign out of your driver account? '
+          'You will need your email and password to sign in again.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton.icon(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            icon: const Icon(Icons.logout, size: 18),
+            label: const Text('Sign out'),
+          ),
+        ],
+      ),
+    );
+
+    if (shouldSignOut != true || !mounted) return;
+
+    // Stop GPS and audio before ending the authenticated driver session.
+    await sub?.cancel();
+    sub = null;
+    await player.stop();
+    await tts.stop();
+    await FirebaseAuth.instance.signOut();
+
+    if (!mounted) return;
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute(builder: (_) => const DriverAuthGate()),
+      (_) => false,
+    );
+  }
+
   Widget _driverQuickAction({
     required IconData icon,
     required String title,
@@ -579,6 +620,11 @@ class _HomeState extends State<Home> {
               context,
               MaterialPageRoute(builder: (_) => const DriverCalendarPage()),
             ),
+          ),
+          IconButton(
+            tooltip: 'Sign out',
+            icon: const Icon(Icons.logout_rounded),
+            onPressed: _confirmDriverSignOut,
           ),
         ],
       ),
