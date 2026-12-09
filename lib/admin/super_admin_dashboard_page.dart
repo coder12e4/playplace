@@ -19,8 +19,26 @@ class SuperAdminDashboardPage extends GetView<SuperAdminController> {
         tooltip: 'Refresh all data',
         onPressed: controller.isLoading.value ? null : controller.refreshAll,
         icon: const Icon(Icons.refresh))),
-      IconButton(tooltip: 'Sign out', onPressed: controller.signOut,
-        icon: const Icon(Icons.logout)),
+      IconButton(
+        tooltip: 'Sign out',
+        onPressed: () => Get.dialog(AlertDialog(
+          icon: const Icon(Icons.logout, color: _green),
+          title: const Text('Log out of PlayPlace?'),
+          content: const Text('Are you sure you want to sign out of your super admin account?'),
+          actions: [
+            TextButton(onPressed: Get.back, child: const Text('Cancel')),
+            FilledButton.icon(
+              onPressed: () {
+                Get.back();
+                controller.signOut();
+              },
+              icon: const Icon(Icons.logout),
+              label: const Text('Log out'),
+            ),
+          ],
+        )),
+        icon: const Icon(Icons.logout),
+      ),
       const SizedBox(width: 8),
     ]),
     body: Container(
