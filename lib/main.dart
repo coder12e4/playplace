@@ -1038,12 +1038,82 @@ class _AddPageState extends State<AddPage> {
     );
   }
 
+  Widget _sectionCard({required String title, required IconData icon, required Widget child}) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white.withOpacity(.88),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: const Color(0xFF80B996).withOpacity(.30)),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF17452D).withOpacity(.05),
+            blurRadius: 16,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Container(
+            width: 36, height: 36,
+            decoration: BoxDecoration(
+              color: const Color(0xFFDDF4E5),
+              borderRadius: BorderRadius.circular(11),
+            ),
+            child: Icon(icon, color: const Color(0xFF328B55), size: 20),
+          ),
+          const SizedBox(width: 10),
+          Text(title, style: const TextStyle(
+            fontSize: 16, fontWeight: FontWeight.w800,
+            color: Color(0xFF17452D),
+          )),
+        ]),
+        const SizedBox(height: 14),
+        child,
+      ]),
+    );
+  }
+
+  Widget _radiusControl({
+    required String label,
+    required double value,
+    required double min,
+    required double max,
+    required ValueChanged<double> onChanged,
+    required String helper,
+  }) {
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [
+        Expanded(child: Text(label,
+          style: const TextStyle(fontWeight: FontWeight.w700))),
+        Text('${value.round()} m',
+          style: const TextStyle(
+            color: Color(0xFF328B55), fontWeight: FontWeight.w800)),
+      ]),
+      Slider(value: value, min: min, max: max, onChanged: onChanged),
+      Text(helper, style: const TextStyle(
+        color: Color(0xFF64816D), fontSize: 12)),
+    ]);
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('New voice trigger'), actions: [
-        TextButton(onPressed: _saveAndClose, child: const Text('Save')),
-      ]),
+      appBar: AppBar(
+        title: const Text('New voice trigger'),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: FilledButton.icon(
+              onPressed: recording ? null : _saveAndClose,
+              icon: const Icon(Icons.save_outlined, size: 18),
+              label: const Text('Save'),
+            ),
+          ),
+        ],
+      ),
       body: DecoratedBox(
         decoration: const BoxDecoration(
           gradient: LinearGradient(
@@ -1052,203 +1122,246 @@ class _AddPageState extends State<AddPage> {
             colors: [Color(0xFFF2FBF5), Color(0xFFE2F4E8), Color(0xFFD5EEDD)],
           ),
         ),
-        child: Column(
-        children: [
-          Flexible(
-            flex: 0,
-            fit: FlexFit.loose,
-            child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(22),
-              child: BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withOpacity(0.72),
-                    borderRadius: BorderRadius.circular(22),
-                    border: Border.all(color: const Color(0xFF80B996).withOpacity(0.30)),
+        child: SafeArea(
+          top: false,
+          child: LayoutBuilder(
+            builder: (context, constraints) => SingleChildScrollView(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              padding: const EdgeInsets.fromLTRB(14, 10, 14, 28),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 760),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _sectionCard(
+                        title: 'Location details',
+                        icon: Icons.place_outlined,
+                        child: Column(children: [
+                          TextField(
+                            controller: nameCtl,
+                            textCapitalization: TextCapitalization.words,
+                            decoration: const InputDecoration(
+                              labelText: 'Stop name',
+                              hintText: 'Example: Central Bus Station',
+                              prefixIcon: Icon(Icons.edit_location_alt_outlined),
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                          DropdownButtonFormField<String>(
+                            value: languageCode,
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                              labelText: 'Announcement language',
+                              prefixIcon: Icon(Icons.language),
+                            ),
+                            items: const [
+                              DropdownMenuItem(value: 'en-US', child: Text('English (US)')),
+                              DropdownMenuItem(value: 'en-IN', child: Text('English (India)')),
+                              DropdownMenuItem(value: 'ml-IN', child: Text('Malayalam')),
+                              DropdownMenuItem(value: 'hi-IN', child: Text('Hindi')),
+                              DropdownMenuItem(value: 'ta-IN', child: Text('Tamil')),
+                            ],
+                            onChanged: (value) {
+                              if (value == null) return;
+                              setState(() {
+                                languageCode = value;
+                                if (value == 'ml-IN') {
+                                  approachCtl.text = '{name} എന്ന സ്ഥലത്തിന് സമീപം എത്തിയിരിക്കുന്നു.';
+                                  arrivalCtl.text = 'നിങ്ങൾ {name} എന്ന സ്ഥലത്ത് എത്തിയിരിക്കുന്നു.';
+                                } else {
+                                  approachCtl.text = 'You are approaching {name}.';
+                                  arrivalCtl.text = 'You have arrived at {name}.';
+                                }
+                              });
+                            },
+                          ),
+                        ]),
+                      ),
+                      const SizedBox(height: 14),
+                      _sectionCard(
+                        title: 'Voice announcements',
+                        icon: Icons.record_voice_over_outlined,
+                        child: Column(children: [
+                          _recordRow('Arrival voice recording', 'arrive', path),
+                          const Divider(height: 20),
+                          _recordRow('Approach voice recording (optional)', 'approach', approachPath),
+                          const SizedBox(height: 12),
+                          TextField(
+                            controller: approachCtl,
+                            minLines: 1,
+                            maxLines: 3,
+                            decoration: const InputDecoration(
+                              labelText: 'Automatic approaching message',
+                              helperText: 'Use {name} to insert the stop name.',
+                              alignLabelWithHint: true,
+                            ),
+                          ),
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: TextButton.icon(
+                              onPressed: () => _previewSpeech(arrived: false),
+                              icon: const Icon(Icons.play_arrow),
+                              label: const Text('Preview approach'),
+                            ),
+                          ),
+                          TextField(
+                            controller: arrivalCtl,
+                            minLines: 1,
+                            maxLines: 3,
+                            decoration: const InputDecoration(
+                              labelText: 'Automatic arrival message',
+                              helperText: 'Use {name} to insert the stop name.',
+                              alignLabelWithHint: true,
+                            ),
+                          ),
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: TextButton.icon(
+                              onPressed: () => _previewSpeech(arrived: true),
+                              icon: const Icon(Icons.play_arrow),
+                              label: const Text('Preview arrival'),
+                            ),
+                          ),
+                        ]),
+                      ),
+                      const SizedBox(height: 14),
+                      _sectionCard(
+                        title: 'Announcement distance',
+                        icon: Icons.radar_outlined,
+                        child: Column(children: [
+                          _radiusControl(
+                            label: 'Play arrival announcement',
+                            value: radius,
+                            min: 50,
+                            max: 500,
+                            helper: 'The arrival message plays when the bus is within this distance.',
+                            onChanged: (v) => setState(() => radius = v),
+                          ),
+                          const SizedBox(height: 12),
+                          _radiusControl(
+                            label: 'Play approach announcement',
+                            value: approachRadius,
+                            min: 200,
+                            max: 1000,
+                            helper: 'The approach message plays before reaching the stop.',
+                            onChanged: (v) => setState(() => approachRadius = v),
+                          ),
+                        ]),
+                      ),
+                      const SizedBox(height: 14),
+                      _sectionCard(
+                        title: 'Choose stop on map',
+                        icon: Icons.map_outlined,
+                        child: Column(children: [
+                          SizedBox(
+                            width: double.infinity,
+                            child: OutlinedButton.icon(
+                              onPressed: _useCurrentLocation,
+                              icon: const Icon(Icons.my_location),
+                              label: const Text('Use my current location'),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          if (point == null)
+                            const Text(
+                              'Fetch your current location or tap anywhere on the map to select this stop.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(color: Color(0xFF64816D), fontSize: 12),
+                            )
+                          else
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFF0F8F2),
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                              child: Column(children: [
+                                Text('Latitude  ${point!.latitude.toStringAsFixed(6)}',
+                                  style: const TextStyle(fontWeight: FontWeight.w600)),
+                                Text('Longitude  ${point!.longitude.toStringAsFixed(6)}',
+                                  style: const TextStyle(fontWeight: FontWeight.w600)),
+                                if (currentPosition != null)
+                                  Text('GPS accuracy ±${currentPosition!.accuracy.toStringAsFixed(0)} m',
+                                    style: const TextStyle(
+                                      color: Color(0xFF64816D), fontSize: 12)),
+                              ]),
+                            ),
+                          const SizedBox(height: 12),
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(16),
+                            child: SizedBox(
+                              height: 360,
+                              width: double.infinity,
+                              child: center == null
+                                  ? const Center(child: CircularProgressIndicator())
+                                  : FlutterMap(
+                                      mapController: mapController,
+                                      options: MapOptions(
+                                        initialCenter: center!,
+                                        initialZoom: 16,
+                                        onMapReady: () => mapReady = true,
+                                        onTap: (_, p) => setState(() {
+                                          point = p;
+                                          currentPosition = null;
+                                        }),
+                                      ),
+                                      children: [
+                                        TileLayer(
+                                          urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                                          userAgentPackageName: 'com.example.voice_trigger',
+                                        ),
+                                        if (point != null)
+                                          CircleLayer(circles: [
+                                            CircleMarker(
+                                              point: point!,
+                                              radius: radius,
+                                              useRadiusInMeter: true,
+                                              color: Colors.blue.withOpacity(.16),
+                                              borderColor: Colors.blue,
+                                              borderStrokeWidth: 2,
+                                            ),
+                                          ]),
+                                        if (point != null)
+                                          MarkerLayer(markers: [
+                                            Marker(
+                                              point: point!,
+                                              width: 42,
+                                              height: 42,
+                                              child: const Icon(
+                                                Icons.location_pin,
+                                                color: Color(0xFFE34D4D),
+                                                size: 42,
+                                              ),
+                                            ),
+                                          ]),
+                                      ],
+                                    ),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          const Text('Tap the map to adjust the exact stop location.',
+                            style: TextStyle(color: Color(0xFF64816D), fontSize: 12)),
+                        ]),
+                      ),
+                      const SizedBox(height: 18),
+                      FilledButton.icon(
+                        onPressed: recording ? null : _saveAndClose,
+                        icon: const Icon(Icons.check_circle_outline),
+                        label: const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 14),
+                          child: Text('Save voice trigger'),
+                        ),
+                      ),
+                    ],
                   ),
-                  child: Column(children: [
-              TextField(
-                controller: nameCtl,
-                decoration: const InputDecoration(labelText: 'Stop name'),
-              ),
-              _recordRow('Arrived voice', 'arrive', path),
-              _recordRow(
-                  'Approaching voice (optional)', 'approach', approachPath),
-              const SizedBox(height: 8),
-              DropdownButtonFormField<String>(
-                value: languageCode,
-                decoration: const InputDecoration(labelText: 'Announcement language', isDense: true),
-                items: const [
-                  DropdownMenuItem(value: 'en-US', child: Text('English (US)')),
-                  DropdownMenuItem(value: 'en-IN', child: Text('English (India)')),
-                  DropdownMenuItem(value: 'ml-IN', child: Text('Malayalam')),
-                  DropdownMenuItem(value: 'hi-IN', child: Text('Hindi')),
-                  DropdownMenuItem(value: 'ta-IN', child: Text('Tamil')),
-                ],
-                onChanged: (value) {
-                  if (value == null) return;
-                  setState(() {
-                    languageCode = value;
-
-                    // Switch the built-in announcement templates with the
-                    // selected language. Users can still edit either message.
-                    if (value == 'ml-IN') {
-                      approachCtl.text =
-                          '{name} എന്ന സ്ഥലത്തിന് സമീപം എത്തിയിരിക്കുന്നു.';
-                      arrivalCtl.text =
-                          'നിങ്ങൾ {name} എന്ന സ്ഥലത്ത് എത്തിയിരിക്കുന്നു.';
-                    } else {
-                      approachCtl.text = 'You are approaching {name}.';
-                      arrivalCtl.text = 'You have arrived at {name}.';
-                    }
-                  });
-                },
-              ),
-              TextField(
-                controller: approachCtl,
-                decoration: const InputDecoration(
-                  labelText: 'Automatic approaching message',
-                  helperText: 'Use {name} for the location name.',
-                  isDense: true,
-                ),
-              ),
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton.icon(
-                  onPressed: () => _previewSpeech(arrived: false),
-                  icon: const Icon(Icons.play_arrow),
-                  label: const Text('Preview approach'),
-                ),
-              ),
-              TextField(
-                controller: arrivalCtl,
-                decoration: const InputDecoration(
-                  labelText: 'Automatic arrival message',
-                  helperText: 'Use {name} for the location name.',
-                  isDense: true,
-                ),
-              ),
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton.icon(
-                  onPressed: () => _previewSpeech(arrived: true),
-                  icon: const Icon(Icons.play_arrow),
-                  label: const Text('Preview arrival'),
-                ),
-              ),
-                  ]),
                 ),
               ),
             ),
           ),
-          ),
-          Row(children: [
-            const SizedBox(width: 12),
-            Text('Arrived: ${radius.round()} m'),
-            Expanded(
-              child: Slider(
-                value: radius,
-                min: 50,
-                max: 500,
-                onChanged: (v) => setState(() => radius = v),
-              ),
-            ),
-          ]),
-          Row(children: [
-            const SizedBox(width: 12),
-            Text('Approaching: ${approachRadius.round()} m'),
-            Expanded(
-              child: Slider(
-                value: approachRadius,
-                min: 200,
-                max: 1000,
-                onChanged: (v) => setState(() => approachRadius = v),
-              ),
-            ),
-          ]),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                OutlinedButton.icon(
-                  onPressed: _useCurrentLocation,
-                  icon: const Icon(Icons.my_location),
-                  label: const Text('Fetch current location'),
-                ),
-                const SizedBox(height: 6),
-                if (point == null)
-                  const Text(
-                    'No location selected. Fetch your location or tap a point on the map.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: Colors.grey, fontSize: 12),
-                  )
-                else ...[
-                  Text('Latitude: ${point!.latitude.toStringAsFixed(7)}',
-                      textAlign: TextAlign.center),
-                  Text('Longitude: ${point!.longitude.toStringAsFixed(7)}',
-                      textAlign: TextAlign.center),
-                  if (currentPosition != null)
-                    Text('GPS accuracy: ±${currentPosition!.accuracy.toStringAsFixed(1)} m',
-                        textAlign: TextAlign.center),
-                ],
-              ],
-            ),
-          ),
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.all(10),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(22),
-                child: center == null
-                ? const Center(child: CircularProgressIndicator())
-                : FlutterMap(
-              mapController: mapController,
-              options: MapOptions(
-                initialCenter: center!,
-                initialZoom: 16,
-                onMapReady: () => mapReady = true,
-                onTap: (_, p) => setState(() { point = p; currentPosition = null; }),
-              ),
-              children: [
-                TileLayer(
-                  urlTemplate:
-                  'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                  userAgentPackageName: 'com.example.voice_trigger',
-                ),
-                if (point != null)
-                  CircleLayer(circles: [
-                    CircleMarker(
-                      point: point!,
-                      radius: radius,
-                      useRadiusInMeter: true,
-                      color: Colors.blue.withOpacity(0.2),
-                      borderColor: Colors.blue,
-                      borderStrokeWidth: 2,
-                    ),
-                  ]),
-                if (point != null)
-                  MarkerLayer(markers: [
-                    Marker(
-                      point: point!,
-                      width: 40,
-                      height: 40,
-                      child: const Icon(Icons.location_on,
-                          color: Colors.red, size: 40),
-                    ),
-                  ]),
-              ],
-                ),
-              ),
-            ),
-          ),
-          ])
+        ),
       ),
-      );
-
+    );
   }
 }
