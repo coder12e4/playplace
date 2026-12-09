@@ -55,23 +55,39 @@ class AdminProfilePage extends GetView<AdminController> {
                     ? Map<String, dynamic>.from(data['subscription'])
                     : <String, dynamic>{};
                 final uid = user.uid;
+                // Only show fleet records belonging to this administrator.
+                // Drivers can be linked by creator, assigner, or their owned bus.
                 final buses = controller.buses.where((b) =>
-                    b.data()['createdBy'] == uid || b.data()['adminUid'] == uid).toList();
+                    b.data()['createdBy'] == uid ||
+                    b.data()['adminUid'] == uid ||
+                    b.data()['ownerUid'] == uid).toList();
+                final ownedBusIds = buses.map((b) => b.id).toSet();
                 final drivers = controller.drivers.where((d) =>
-                    d.data()['createdBy'] == uid || d.data()['adminUid'] == uid).toList();
+                    d.data()['createdBy'] == uid ||
+                    d.data()['assignedBy'] == uid ||
+                    d.data()['adminUid'] == uid ||
+                    ownedBusIds.contains(d.data()['busId']?.toString())).toList();
                 final activeBuses = buses.where((b) => b.data()['active'] == true).length;
                 final activeDrivers = drivers.where((d) =>
                     d.data()['status'] == 'approved' && d.data()['active'] != false).length;
-                final expires = subscription['expiresAt'];
-                final expiryText = expires is Timestamp
-                    ? _date(expires.toDate())
-                    : 'Not assigned';
+                final expires = subscription['expiresAt'] ?? data['expiresAt'];
+                final expiryDate = expires is Timestamp ? expires.toDate() : null;
+                final now = DateTime.now();
+                final daysRemaining = expiryDate == null
+                    ? null
+                    : expiryDate.difference(DateTime(now.year, now.month, now.day)).inDays;
+                final expiryText = expiryDate == null
+                    ? 'Not assigned'
+                    : _date(expiryDate);
                 final started = subscription['startedAt'];
                 final startedText = started is Timestamp
                     ? _date(started.toDate())
                     : 'Not started';
-                final status = subscription['status']?.toString() ??
+                final storedStatus = subscription['status']?.toString() ??
                     (data['active'] == true ? 'active' : 'pending');
+                final status = daysRemaining != null && daysRemaining < 0
+                    ? 'expired'
+                    : storedStatus;
                 final name = data['name']?.toString().trim().isNotEmpty == true
                     ? data['name'].toString()
                     : (user.displayName?.trim().isNotEmpty == true
@@ -136,6 +152,55 @@ class AdminProfilePage extends GetView<AdminController> {
                       _Metric(label: 'My drivers', value: drivers.length, icon: Icons.groups_outlined),
                       _Metric(label: 'Active drivers', value: activeDrivers, icon: Icons.verified_user_outlined),
                     ]),
+                    const SizedBox(height: 12),
+                    _Panel(child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('Buses under this admin',
+                            style: TextStyle(color: _dark, fontWeight: FontWeight.w800)),
+                        if (buses.isEmpty)
+                          const Padding(
+                            padding: EdgeInsets.only(top: 8),
+                            child: Text('No buses are linked to this administrator.'),
+                          ),
+                        for (final bus in buses)
+                          ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            leading: const Icon(Icons.directions_bus_outlined, color: _green),
+                            title: Text('${bus.data()['busNumber'] ?? 'Bus'} · ${bus.data()['registrationNumber'] ?? ''}'),
+                            subtitle: Text('${bus.data()['routeName'] ?? 'No route'} · Driver: ${bus.data()['driverName'] ?? 'Not assigned'}'),
+                            trailing: Text(bus.data()['active'] == true ? 'Active' : 'Inactive',
+                                style: TextStyle(
+                                  color: bus.data()['active'] == true ? _green : _muted,
+                                  fontWeight: FontWeight.w700,
+                                )),
+                          ),
+                      ],
+                    )),
+                    _Panel(child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('Drivers under this admin',
+                            style: TextStyle(color: _dark, fontWeight: FontWeight.w800)),
+                        if (drivers.isEmpty)
+                          const Padding(
+                            padding: EdgeInsets.only(top: 8),
+                            child: Text('No drivers are linked to this administrator.'),
+                          ),
+                        for (final driver in drivers)
+                          ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            leading: const Icon(Icons.person_outline, color: _green),
+                            title: Text((driver.data()['name'] ?? driver.data()['email'] ?? 'Driver').toString()),
+                            subtitle: Text('${driver.data()['email'] ?? 'No email'} · ${driver.data()['phone'] ?? 'No phone'}\\nBus: ${driver.data()['busNumber'] ?? 'Not assigned'} · ${driver.data()['routeName'] ?? 'No route'}'),
+                            isThreeLine: true,
+                            trailing: Text(
+                              (driver.data()['status'] ?? 'pending').toString(),
+                              style: const TextStyle(color: _green, fontWeight: FontWeight.w700),
+                            ),
+                          ),
+                      ],
+                    )),
                     const SizedBox(height: 18),
                     const Text('Subscription & package', style: _heading),
                     const SizedBox(height: 8),
@@ -169,6 +234,29 @@ class AdminProfilePage extends GetView<AdminController> {
                           value: _value(subscription['maxBuses'])),
                       _InfoRow(label: 'Started on', value: startedText),
                       _InfoRow(label: 'Expiry date', value: expiryText),
+                      _InfoRow(
+                        label: 'Time remaining',
+                        value: daysRemaining == null
+                            ? 'Not available'
+                            : daysRemaining < 0
+                                ? 'Expired ${daysRemaining.abs()} days ago'
+                                : daysRemaining == 0
+                                    ? 'Expires today'
+                                    : '$daysRemaining days remaining',
+                      ),
+                      if (daysRemaining != null && daysRemaining <= 7)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 10),
+                          child: Text(
+                            daysRemaining < 0
+                                ? 'Your package has expired. Contact the Super Admin to renew it.'
+                                : 'Your package expires soon. Contact the Super Admin for renewal.',
+                            style: TextStyle(
+                              color: daysRemaining < 0 ? Colors.redAccent : Colors.orange.shade800,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
                       if (subscription['features'] is List)
                         _InfoRow(label: 'Features',
                             value: (subscription['features'] as List).join(', ')),
