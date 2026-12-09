@@ -246,6 +246,9 @@ class _HomeState extends State<Home> {
   final FlutterTts tts = FlutterTts();
   StreamSubscription<Position>? sub;
   bool announcing = false;
+  Position? _currentPosition;
+  String _locationStatus = 'Checking device location…';
+  bool _locationBusy = false;
 
   @override
   void initState() {
@@ -298,35 +301,114 @@ class _HomeState extends State<Home> {
   }
 
   Future<void> _startTracking() async {
-    var perm = await Geolocator.checkPermission();
-    if (perm == LocationPermission.denied) {
-      perm = await Geolocator.requestPermission();
-    }
-    if (perm == LocationPermission.denied ||
-        perm == LocationPermission.deniedForever) {
-      return;
-    }
+    if (_locationBusy) return;
+    setState(() {
+      _locationBusy = true;
+      _locationStatus = 'Checking GPS and permissions…';
+    });
+    try {
+      final serviceEnabled = await Geolocator.isLocationServiceEnabled();
+      if (!serviceEnabled) {
+        if (mounted) setState(() => _locationStatus = 'Location services are turned off');
+        _showLocationNotification(
+          title: 'GPS is turned off',
+          message: 'Enable device location and tap the location button to retry.',
+          icon: Icons.location_disabled,
+        );
+        return;
+      }
 
-    final LocationSettings settings = Platform.isAndroid
-        ? AndroidSettings(
-            accuracy: LocationAccuracy.high,
-            distanceFilter: 5,
-            foregroundNotificationConfig: const ForegroundNotificationConfig(
-              notificationTitle: 'PlayPlace',
-              notificationText: 'Watching for your saved places',
-              enableWakeLock: true,
-            ),
-          )
-        : AppleSettings(
-            accuracy: LocationAccuracy.high,
-            distanceFilter: 5,
-            allowBackgroundLocationUpdates: true,
-            showBackgroundLocationIndicator: true,
-            pauseLocationUpdatesAutomatically: false,
-          );
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+      if (permission == LocationPermission.denied ||
+          permission == LocationPermission.deniedForever) {
+        if (mounted) {
+          setState(() => _locationStatus = permission == LocationPermission.deniedForever
+              ? 'Location permission blocked — allow it in Settings'
+              : 'Location permission not granted');
+        }
+        _showLocationNotification(
+          title: 'Location permission required',
+          message: permission == LocationPermission.deniedForever
+              ? 'Allow location access for PlayPlace in app settings.'
+              : 'Grant location permission to enable stop announcements.',
+          icon: Icons.location_off,
+        );
+        return;
+      }
 
-    sub = Geolocator.getPositionStream(locationSettings: settings)
-        .listen(_onPosition);
+      final LocationSettings settings;
+      if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+        settings = AndroidSettings(
+          accuracy: LocationAccuracy.bestForNavigation,
+          distanceFilter: 5,
+          intervalDuration: const Duration(seconds: 3),
+          foregroundNotificationConfig: const ForegroundNotificationConfig(
+            notificationTitle: 'PlayPlace location active',
+            notificationText: 'Checking saved stop locations',
+            enableWakeLock: true,
+            setOngoing: true,
+          ),
+        );
+      } else if (!kIsWeb && (defaultTargetPlatform == TargetPlatform.iOS ||
+          defaultTargetPlatform == TargetPlatform.macOS)) {
+        settings = AppleSettings(
+          accuracy: LocationAccuracy.bestForNavigation,
+          distanceFilter: 5,
+          allowBackgroundLocationUpdates: true,
+          showBackgroundLocationIndicator: true,
+          pauseLocationUpdatesAutomatically: false,
+        );
+      } else {
+        settings = const LocationSettings(
+          accuracy: LocationAccuracy.best,
+          distanceFilter: 5,
+          timeLimit: Duration(seconds: 25),
+        );
+      }
+
+      final initial = await Geolocator.getCurrentPosition(
+        locationSettings: settings,
+      );
+      if (!mounted) return;
+      setState(() {
+        _currentPosition = initial;
+        _locationStatus = initial.accuracy <= 50
+            ? 'GPS connected · accuracy ±${initial.accuracy.toStringAsFixed(0)} m'
+            : 'GPS connected · waiting for a more accurate fix';
+      });
+
+      await sub?.cancel();
+      sub = Geolocator.getPositionStream(locationSettings: settings).listen(
+        (position) {
+          if (!mounted) return;
+          setState(() {
+            _currentPosition = position;
+            _locationStatus = position.accuracy <= 50
+                ? 'Live GPS · accuracy ±${position.accuracy.toStringAsFixed(0)} m'
+                : 'GPS signal weak · accuracy ±${position.accuracy.toStringAsFixed(0)} m';
+          });
+          _onPosition(position);
+        },
+        onError: (Object error) {
+          if (mounted) setState(() => _locationStatus = 'GPS stream error: $error');
+        },
+        cancelOnError: false,
+      );
+    } catch (error) {
+      if (mounted) {
+        setState(() => _locationStatus = 'Unable to get GPS fix. Tap to retry.');
+        _showLocationNotification(
+          title: 'Could not fetch current location',
+          message: error.toString(),
+          icon: Icons.gps_off,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _locationBusy = false);
+    }
   }
 
   void _showLocationNotification({
@@ -370,6 +452,7 @@ class _HomeState extends State<Home> {
   }
 
   void _onPosition(Position pos) {
+    if (pos.accuracy <= 0 || pos.accuracy > 100) return;
     final triggers = voiceController.triggers.toList();
     if (triggers.isEmpty || announcing) return;
     final nextIndex = routeProgress.nextIndex.value;
@@ -463,54 +546,127 @@ class _HomeState extends State<Home> {
             colors: [Color(0xFFF2FBF5), Color(0xFFE2F4E8), Color(0xFFD5EEDD)],
           ),
         ),
-        child: triggers.isEmpty
-            ? const Center(child: Text('No voices yet. Tap + to add one.'))
-            : ReorderableListView.builder(
-              itemCount: triggers.length,
-              onReorder: (oldIndex, newIndex) {
-                if (newIndex > oldIndex) newIndex--;
-                voiceController.reorder(oldIndex, newIndex);
-                routeProgress.select(0);
-              },
-              itemBuilder: (_, index) {
-                final trigger = triggers[index];
-                return Padding(
-                  key: ValueKey('${trigger.name}_${trigger.point.latitude}_${trigger.point.longitude}'),
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(20),
-                    child: BackdropFilter(
-                      filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-                      child: Container(
-                        decoration: BoxDecoration(
-                          color: Colors.white.withOpacity(0.68),
-                          borderRadius: BorderRadius.circular(20),
-                          border: Border.all(color: const Color(0xFF80B996).withOpacity(0.30)),
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(22),
+                child: BackdropFilter(
+                  filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withOpacity(0.76),
+                      borderRadius: BorderRadius.circular(22),
+                      border: Border.all(color: const Color(0xFF80B996).withOpacity(0.35)),
+                    ),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 46, height: 46,
+                          decoration: BoxDecoration(
+                            color: _currentPosition != null && _currentPosition!.accuracy <= 50
+                                ? const Color(0xFFDDF4E5) : const Color(0xFFFFF1D6),
+                            borderRadius: BorderRadius.circular(15),
+                          ),
+                          child: Icon(
+                            _currentPosition != null ? Icons.gps_fixed : Icons.gps_not_fixed,
+                            color: const Color(0xFF328B55),
+                          ),
                         ),
-                        child: ListTile(
-                  selected: index == nextIndex,
-                  onTap: () => routeProgress.select(index),
-                  title: Text('${index + 1}. ${trigger.name}'),
-                  subtitle: Text(
-                    '${trigger.point.latitude.toStringAsFixed(5)}, '
-                    '${trigger.point.longitude.toStringAsFixed(5)} • '
-                    '${trigger.radius.round()} m',
-                  ),
-                  leading: IconButton(
-                    icon: const Icon(Icons.play_arrow),
-                    onPressed: () => _announce(trigger, arrived: true),
-                  ),
-                  trailing: IconButton(
-                    icon: const Icon(Icons.delete_outline, color: Color(0xFFFFA7A7)),
-                    onPressed: () => _delete(index),
-                  ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text('Live location', style: TextStyle(fontWeight: FontWeight.w800)),
+                              const SizedBox(height: 3),
+                              Text(_locationStatus, style: const TextStyle(fontSize: 12, color: Color(0xFF62816D))),
+                              if (_currentPosition != null)
+                                Text(
+                                  '${_currentPosition!.latitude.toStringAsFixed(5)}, ${_currentPosition!.longitude.toStringAsFixed(5)}',
+                                  style: const TextStyle(fontSize: 11, color: Color(0xFF47775A)),
+                                ),
+                            ],
+                          ),
                         ),
-                      ),
+                        IconButton.filledTonal(
+                          tooltip: 'Refresh current location',
+                          onPressed: _locationBusy ? null : _startTracking,
+                          icon: _locationBusy
+                              ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                              : const Icon(Icons.my_location),
+                        ),
+                      ],
                     ),
                   ),
-                );
-              },
+                ),
+              ),
             ),
+            Expanded(
+              child: triggers.isEmpty
+                  ? const Center(child: Text('No saved stops yet. Tap + to add your first stop.'))
+                  : ReorderableListView.builder(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      itemCount: triggers.length,
+                      onReorder: (oldIndex, newIndex) {
+                        if (newIndex > oldIndex) newIndex--;
+                        voiceController.reorder(oldIndex, newIndex);
+                        routeProgress.select(0);
+                      },
+                      itemBuilder: (_, index) {
+                        final trigger = triggers[index];
+                        return Padding(
+                          key: ValueKey('${trigger.name}_${trigger.point.latitude}_${trigger.point.longitude}'),
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(20),
+                            child: BackdropFilter(
+                              filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+                              child: Container(
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withOpacity(0.72),
+                                  borderRadius: BorderRadius.circular(20),
+                                  border: Border.all(color: const Color(0xFF80B996).withOpacity(0.30)),
+                                ),
+                                child: ListTile(
+                                  selected: index == nextIndex,
+                                  onTap: () => routeProgress.select(index),
+                                  leading: CircleAvatar(
+                                    backgroundColor: index == nextIndex ? const Color(0xFF4EAA70) : const Color(0xFFDDF4E5),
+                                    child: Text('${index + 1}', style: TextStyle(color: index == nextIndex ? Colors.white : const Color(0xFF17452D))),
+                                  ),
+                                  title: Text(trigger.name, style: const TextStyle(fontWeight: FontWeight.w700)),
+                                  subtitle: Text(
+                                    '${trigger.point.latitude.toStringAsFixed(5)}, ${trigger.point.longitude.toStringAsFixed(5)} · arrival ${trigger.radius.round()} m',
+                                  ),
+                                  trailing: Wrap(
+                                    spacing: 0,
+                                    children: [
+                                      IconButton(
+                                        tooltip: 'Preview arrival announcement',
+                                        icon: const Icon(Icons.volume_up_outlined),
+                                        onPressed: () => _announce(trigger, arrived: true),
+                                      ),
+                                      IconButton(
+                                        tooltip: 'Delete stop',
+                                        icon: const Icon(Icons.delete_outline, color: Color(0xFFD56C6C)),
+                                        onPressed: () => _delete(index),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+            ),
+          ],
+        ),
       ),
       );
     });
@@ -616,10 +772,35 @@ class _AddPageState extends State<AddPage> {
 
   Future<void> _locate() async {
     try {
-      final p = await Geolocator.getCurrentPosition();
-      setState(() => center = LatLng(p.latitude, p.longitude));
-    } catch (_) {
-      setState(() => center = const LatLng(0, 0));
+      final enabled = await Geolocator.isLocationServiceEnabled();
+      if (!enabled) {
+        if (mounted) setState(() => center = null);
+        return;
+      }
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+      if (permission == LocationPermission.denied ||
+          permission == LocationPermission.deniedForever) {
+        if (mounted) setState(() => center = null);
+        return;
+      }
+      final p = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.best,
+          timeLimit: Duration(seconds: 20),
+        ),
+      );
+      if (!mounted) return;
+      setState(() {
+        currentPosition = p;
+        center = LatLng(p.latitude, p.longitude);
+        point ??= center;
+      });
+    } catch (error) {
+      debugPrint('Initial map location unavailable: $error');
+      if (mounted) setState(() => center = null);
     }
   }
 
