@@ -158,14 +158,27 @@ class _DriverSignInPageState extends State<DriverSignInPage> {
                   .where('busNumber', isEqualTo: busNumber)
                   .where('active', isEqualTo: true).limit(1).get()
               : null;
-          final busExists = invitedBus != null
-              ? invitedBus.exists && invitedBus.data()?['active'] == true
-              : matchingBuses!.docs.isNotEmpty;
-          if (!busExists) {
-            throw Exception('No active bus or valid driver invitation was found. Check the bus number with your admin.');
+          late final String busId;
+          late final Map<String, dynamic>? busData;
+
+          if (invitedBus != null) {
+            if (!invitedBus.exists) {
+              throw Exception('The bus linked to your invitation could not be found. Contact your admin.');
+            }
+            busId = invitedBus.id;
+            busData = invitedBus.data();
+          } else {
+            if (matchingBuses == null || matchingBuses.docs.isEmpty) {
+              throw Exception('No active bus was found for this bus number. Check the number with your admin.');
+            }
+            final matchedBus = matchingBuses.docs.first;
+            busId = matchedBus.id;
+            busData = matchedBus.data();
           }
-          final busId = invitedBus?.id ?? matchingBuses!.docs.first.id;
-          final busData = invitedBus?.data() ?? matchingBuses!.docs.first.data();
+
+          if (busData == null || busData['active'] != true) {
+            throw Exception('The assigned bus is inactive. Contact your administrator.');
+          }
           if (invite.exists && invite.data()?['busNumber']?.toString() != busNumber) {
             throw Exception('Enter the bus number assigned in your invitation.');
           }
