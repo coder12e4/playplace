@@ -21,7 +21,26 @@ class AdminDashboardPage extends GetView<AdminController> {
         icon: const Icon(Icons.person_add_alt_1), label: const Text('Invite admin')),
       IconButton(tooltip: 'Refresh dashboard', onPressed: controller.refreshBuses,
         icon: const Icon(Icons.refresh)),
-      IconButton(onPressed: controller.signOut, icon: const Icon(Icons.logout)),
+      IconButton(
+        tooltip: 'Sign out',
+        onPressed: () => Get.dialog(AlertDialog(
+          icon: const Icon(Icons.logout, color: Color(0xFF328B55)),
+          title: const Text('Log out of PlayPlace?'),
+          content: const Text('Are you sure you want to sign out of your admin account?'),
+          actions: [
+            TextButton(onPressed: Get.back, child: const Text('Cancel')),
+            FilledButton.icon(
+              onPressed: () {
+                Get.back();
+                controller.signOut();
+              },
+              icon: const Icon(Icons.logout),
+              label: const Text('Log out'),
+            ),
+          ],
+        )),
+        icon: const Icon(Icons.logout),
+      ),
       const SizedBox(width: 8),
     ]),
     body: Container(
