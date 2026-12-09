@@ -102,8 +102,11 @@ class _BusRouteRunPageState extends State<BusRouteRunPage> {
       final initial = await Geolocator.getCurrentPosition(
         locationSettings: settings,
       );
-      await _acquireTripLock();
-      if (!mounted) return;
+      if (_tripId == null) await _acquireTripLock();
+      if (!mounted) {
+        await _releaseTripLock(status: 'cancelled');
+        return;
+      }
       _startedAt ??= DateTime.now();
       _activeClock.start();
       _lastGoodPosition = null;
@@ -290,27 +293,24 @@ class _BusRouteRunPageState extends State<BusRouteRunPage> {
     final db = FirebaseFirestore.instance;
     final busRef = db.collection('buses').doc(busId);
     final tripRef = db.collection('trips').doc(tripId);
-    try {
-      await db.runTransaction((transaction) async {
-        final bus = await transaction.get(busRef);
-        final trip = await transaction.get(tripRef);
-        if (!trip.exists || trip.data()?['driverUid'] != uid) return;
-        final activeTrip = bus.data()?['activeTrip'];
-        if (bus.exists && activeTrip is Map && activeTrip['tripId'] == tripId &&
-            activeTrip['driverUid'] == uid) {
-          transaction.update(busRef, {
-            'activeTrip': null,
-            'updatedAt': FieldValue.serverTimestamp(),
-          });
-          transaction.update(tripRef, {
-            'status': status,
-            'endedAt': FieldValue.serverTimestamp(),
-          });
-        }
-      });
-    } finally {
-      _tripId = null;
-    }
+    await db.runTransaction((transaction) async {
+      final bus = await transaction.get(busRef);
+      final trip = await transaction.get(tripRef);
+      if (!trip.exists || trip.data()?['driverUid'] != uid) return;
+      final activeTrip = bus.data()?['activeTrip'];
+      if (bus.exists && activeTrip is Map && activeTrip['tripId'] == tripId &&
+          activeTrip['driverUid'] == uid) {
+        transaction.update(busRef, {
+          'activeTrip': null,
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
+        transaction.update(tripRef, {
+          'status': status,
+          'endedAt': FieldValue.serverTimestamp(),
+        });
+      }
+    });
+    _tripId = null;
   }
 
   Future<void> _reportStopReached(BusStop stop, Position position) async {
