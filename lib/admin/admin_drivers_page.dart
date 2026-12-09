@@ -21,7 +21,7 @@ class AdminDriversPage extends GetView<AdminController> {
           final active = drivers.where((d) => d.data()['status'] == 'approved' && d.data()['active'] != false).length;
           return ListView(padding: const EdgeInsets.all(20), children: [
             const Text('Driver registry', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800, color: Color(0xFF17452D))),
-            const Text('Create driver accounts, assign buses and manage your fleet.'),
+            const Text('Create multiple driver accounts for each bus and manage your fleet.'),
             const SizedBox(height: 16),
             Wrap(spacing: 10, runSpacing: 10, children: [
               _Metric(label: 'Total drivers', value: drivers.length.toString(), icon: Icons.people_alt_outlined),
@@ -120,7 +120,7 @@ class _CreateDriverDialogState extends State<_CreateDriverDialog> {
   }
   @override
   Widget build(BuildContext context) {
-    final buses = Get.find<AdminController>().buses.where((b) => b.data()['active'] == true && (b.data()['driverUid'] == null || b.data()['driverUid'].toString().isEmpty)).toList();
+    final buses = Get.find<AdminController>().buses.where((b) => b.data()['active'] == true).toList();
     return AlertDialog(
       title: const Text('Add driver'),
       content: SizedBox(width: 420, child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -132,7 +132,7 @@ class _CreateDriverDialogState extends State<_CreateDriverDialog> {
         TextField(controller: phone, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Phone number')),
         TextField(controller: password, obscureText: true, decoration: const InputDecoration(labelText: 'Temporary password *', helperText: 'At least 6 characters')),
         const SizedBox(height: 12),
-        if (buses.isEmpty) const Text('No unassigned active buses are available. Register a bus or remove the current assignment first.', style: TextStyle(color: Colors.redAccent))
+        if (buses.isEmpty) const Text('No active buses are available. Register and activate a bus first.', style: TextStyle(color: Colors.redAccent))
         else DropdownButtonFormField<String>(
           value: busId, isExpanded: true, decoration: const InputDecoration(labelText: 'Assign bus *'),
           items: [for (final b in buses) DropdownMenuItem(value: b.id,
