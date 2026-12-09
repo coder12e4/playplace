@@ -106,6 +106,8 @@ class _BusRoutesPageState extends State<BusRoutesPage> {
   final _routeName = TextEditingController();
   final _recorder = AudioRecorder();
   final _player = AudioPlayer();
+  final MapController _mapController = MapController();
+  bool _mapReady = false;
   final List<BusStop> _stops = [];
   final List<BusRoute> _savedRoutes = [];
   final List<String> _savedRouteIds = [];
@@ -192,7 +194,9 @@ class _BusRoutesPageState extends State<BusRoutesPage> {
         ),
       );
       if (!mounted) return;
-      setState(() => _mapCenter = LatLng(position.latitude, position.longitude));
+      final current = LatLng(position.latitude, position.longitude);
+      setState(() => _mapCenter = current);
+      if (_mapReady) _mapController.move(current, 15);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Map centered on your location · accuracy ±${position.accuracy.toStringAsFixed(0)} m')),
       );
@@ -467,9 +471,11 @@ class _BusRoutesPageState extends State<BusRoutesPage> {
             child: ClipRRect(
               borderRadius: BorderRadius.circular(16),
               child: FlutterMap(
+                mapController: _mapController,
                 options: MapOptions(
                   initialCenter: _mapCenter,
                   initialZoom: 12,
+                  onMapReady: () => _mapReady = true,
                   onTap: (_, point) => _onMapTap(point),
                 ),
                 children: [
