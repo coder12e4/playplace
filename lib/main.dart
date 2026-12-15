@@ -55,6 +55,7 @@ import 'admin/admin_binding.dart';
 import 'app/routes/app_routes.dart';
 import 'bus_routes_page.dart';
 import 'driver_calendar_page.dart';
+import 'driver_manual_page.dart';
 import 'admin/admin_gate.dart';
 import 'driver_auth_gate.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -602,7 +603,77 @@ class _HomeState extends State<Home> {
       final triggers = voiceController.triggers.toList();
       final nextIndex = routeProgress.nextIndex.value;
       return Scaffold(
+      drawer: Drawer(
+        child: SafeArea(
+          child: Column(
+            children: [
+              const UserAccountsDrawerHeader(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [Color(0xFF287A4A), Color(0xFF55B879)],
+                  ),
+                ),
+                accountName: Text('PlayPlace Driver'),
+                accountEmail: Text('Driver tools and help'),
+                currentAccountPicture: CircleAvatar(
+                  backgroundColor: Colors.white,
+                  child: Icon(Icons.directions_bus, color: Color(0xFF328B55), size: 30),
+                ),
+              ),
+              ListTile(
+                leading: const Icon(Icons.dashboard_rounded),
+                title: const Text('Driver dashboard'),
+                onTap: () => Navigator.pop(context),
+              ),
+              ListTile(
+                leading: const Icon(Icons.menu_book_rounded),
+                title: const Text('Driver manual'),
+                subtitle: const Text('മലയാളം · English · العربية · हिन्दी'),
+                onTap: () {
+                  Navigator.pop(context);
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const DriverManualPage()),
+                  );
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.directions_bus_rounded),
+                title: const Text('Bus routes'),
+                onTap: () {
+                  Navigator.pop(context);
+                  Navigator.push(context, MaterialPageRoute(builder: (_) => const BusRoutesPage()));
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.calendar_month_rounded),
+                title: const Text('Performance & calendar'),
+                onTap: () {
+                  Navigator.pop(context);
+                  Navigator.push(context, MaterialPageRoute(builder: (_) => const DriverCalendarPage()));
+                },
+              ),
+              const Spacer(),
+              ListTile(
+                leading: const Icon(Icons.logout_rounded),
+                title: const Text('Sign out'),
+                onTap: () {
+                  Navigator.pop(context);
+                  _confirmDriverSignOut();
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
       appBar: AppBar(
+        leading: Builder(
+          builder: (context) => IconButton(
+            tooltip: 'Open driver menu',
+            icon: const Icon(Icons.menu_rounded),
+            onPressed: () => Scaffold.of(context).openDrawer(),
+          ),
+        ),
         title: const Text('Driver dashboard'),
         actions: [
           IconButton(
