@@ -3,14 +3,17 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 /// Driver help content is intentionally independent of the app's global locale.
 class DriverManualPage extends StatefulWidget {
-  const DriverManualPage({super.key});
+  const DriverManualPage({super.key, this.preferenceScope});
+
+  final String? preferenceScope;
 
   @override
   State<DriverManualPage> createState() => _DriverManualPageState();
 }
 
 class _DriverManualPageState extends State<DriverManualPage> {
-  static const _languagePreferenceKey = 'playplace_driver_manual_language';
+  String get _languagePreferenceKey =>
+      'playplace_driver_language_${widget.preferenceScope ?? 'guest'}';
   String _language = 'en';
 
   @override
