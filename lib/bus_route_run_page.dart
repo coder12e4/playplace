@@ -49,6 +49,7 @@ class _BusRouteRunPageState extends State<BusRouteRunPage> {
   String? _busId;
   String? _driverName;
   String? _tripId;
+  DateTime? _lastLiveLocationWrite;
 
   double get _averageAccuracy => _accuracySamples == 0 ? 0 : _accuracyTotalMeters / _accuracySamples;
   double get _averageSpeedKmh => _activeClock.elapsed.inSeconds == 0 ? 0 :
@@ -92,7 +93,8 @@ class _BusRouteRunPageState extends State<BusRouteRunPage> {
     final settings = defaultTargetPlatform == TargetPlatform.android
         ? AndroidSettings(
             accuracy: LocationAccuracy.bestForNavigation,
-            distanceFilter: 10,
+            distanceFilter: 0,
+            intervalDuration: const Duration(seconds: 10),
             foregroundNotificationConfig: const ForegroundNotificationConfig(
               notificationTitle: 'PlayPlace route tracking active',
               notificationText: 'GPS continues while PlayPlace is in the background.',
@@ -100,7 +102,7 @@ class _BusRouteRunPageState extends State<BusRouteRunPage> {
               setOngoing: true,
             ),
           )
-        : const LocationSettings(accuracy: LocationAccuracy.bestForNavigation, distanceFilter: 10);
+        : const LocationSettings(accuracy: LocationAccuracy.bestForNavigation, distanceFilter: 0);
     try {
       await _loadDriverContext();
       final initial = await Geolocator.getCurrentPosition(
@@ -325,6 +327,38 @@ class _BusRouteRunPageState extends State<BusRouteRunPage> {
     _tripId = null;
   }
 
+  Future<void> _publishLiveLocation(Position position) async {
+    final busId = _busId;
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    final tripId = _tripId;
+    if (!_running || busId == null || uid == null || tripId == null) return;
+    final now = DateTime.now();
+    final previous = _lastLiveLocationWrite;
+    if (previous != null && now.difference(previous) < const Duration(seconds: 10)) return;
+    _lastLiveLocationWrite = now;
+    try {
+      await FirebaseFirestore.instance
+          .collection('buses').doc(busId)
+          .collection('locationStatus').doc('live').set({
+        'eventType': 'live_location',
+        'busId': busId,
+        'driverId': uid,
+        'tripId': tripId,
+        'driverName': _driverName ?? 'Driver',
+        'routeName': widget.route.name,
+        'latitude': position.latitude,
+        'longitude': position.longitude,
+        'accuracyMeters': position.accuracy,
+        'speedKmh': position.speed >= 0 ? position.speed * 3.6 : 0,
+        'heading': position.heading,
+        'lastUpdatedAt': FieldValue.serverTimestamp(),
+        'recordedAt': FieldValue.serverTimestamp(),
+      });
+    } catch (error) {
+      debugPrint('Live bus location update will retry: $error');
+    }
+  }
+
   Future<void> _reportStopReached(BusStop stop, Position position) async {
     final busId = _busId;
     final uid = FirebaseAuth.instance.currentUser?.uid;
@@ -372,6 +406,7 @@ class _BusRouteRunPageState extends State<BusRouteRunPage> {
       return;
     }
     _capturePerformancePosition(position);
+    await _publishLiveLocation(position);
     final stop = _currentStop;
     if (stop == null || _processing) return;
     final distance = Geolocator.distanceBetween(
