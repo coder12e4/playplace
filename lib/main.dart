@@ -642,7 +642,9 @@ class _HomeState extends State<Home> {
     return Obx(() {
       final triggers = voiceController.triggers.toList();
       final nextIndex = routeProgress.nextIndex.value;
-      return Scaffold(
+      return Directionality(
+        textDirection: _driverLanguage == 'ar' ? TextDirection.rtl : TextDirection.ltr,
+        child: Scaffold(
       drawer: Drawer(
         child: SafeArea(
           child: Column(
@@ -723,7 +725,7 @@ class _HomeState extends State<Home> {
             onPressed: () => Scaffold.of(context).openDrawer(),
           ),
         ),
-        title: const Text('Driver dashboard'),
+        title: Text(_driverText('dashboard')),
         actions: [
           IconButton(
             tooltip: 'Bus routes',
@@ -788,8 +790,8 @@ class _HomeState extends State<Home> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text(
-                            'YOUR JOURNEY,',
+                          Text(
+                            _driverText('journey'),
                             style: TextStyle(
                               color: Color(0xFFD7F4E0),
                               fontSize: 11,
@@ -999,7 +1001,7 @@ class _HomeState extends State<Home> {
           ],
         ),
       ),
-      );
+      ));
     });
   }
 }
