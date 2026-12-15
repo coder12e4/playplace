@@ -93,7 +93,8 @@ class _BusRouteRunPageState extends State<BusRouteRunPage> {
     final settings = defaultTargetPlatform == TargetPlatform.android
         ? AndroidSettings(
             accuracy: LocationAccuracy.bestForNavigation,
-            distanceFilter: 10,
+            distanceFilter: 0,
+            intervalDuration: const Duration(seconds: 10),
             foregroundNotificationConfig: const ForegroundNotificationConfig(
               notificationTitle: 'PlayPlace route tracking active',
               notificationText: 'GPS continues while PlayPlace is in the background.',
@@ -101,7 +102,7 @@ class _BusRouteRunPageState extends State<BusRouteRunPage> {
               setOngoing: true,
             ),
           )
-        : const LocationSettings(accuracy: LocationAccuracy.bestForNavigation, distanceFilter: 10);
+        : const LocationSettings(accuracy: LocationAccuracy.bestForNavigation, distanceFilter: 0);
     try {
       await _loadDriverContext();
       final initial = await Geolocator.getCurrentPosition(
@@ -338,7 +339,7 @@ class _BusRouteRunPageState extends State<BusRouteRunPage> {
     try {
       await FirebaseFirestore.instance
           .collection('buses').doc(busId)
-          .collection('locationStatus').doc('latest').set({
+          .collection('locationStatus').doc('live').set({
         'eventType': 'live_location',
         'busId': busId,
         'driverId': uid,

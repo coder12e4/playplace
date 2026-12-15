@@ -38,7 +38,7 @@ class _LiveBusMapPageState extends State<LiveBusMapPage> {
         });
       }));
       final subscription = bus.reference
-          .collection('locationStatus').doc('latest').snapshots().listen((snapshot) {
+          .collection('locationStatus').doc('live').snapshots().listen((snapshot) {
         if (!mounted) return;
         setState(() {
           if (snapshot.exists) {
@@ -176,7 +176,7 @@ class _LiveBusMapPageState extends State<LiveBusMapPage> {
           child: Row(children: [
             _stat('${liveBuses.length}', 'Active trips'),
             const SizedBox(width: 8),
-            _stat('$freshCount', 'Live GPS'.replaceFirst('$', '')),
+            _stat(freshCount.toString(), 'Live GPS'),
             const Spacer(),
             IconButton(tooltip: 'Refresh map', onPressed: () => setState(() {}),
               icon: const Icon(Icons.refresh)),
@@ -199,7 +199,7 @@ class _LiveBusMapPageState extends State<LiveBusMapPage> {
             Row(children: [
               const Icon(Icons.circle, color: _mapGreen, size: 10),
               const SizedBox(width: 6),
-              Text('$freshCount live'.replaceFirst('$', ''), style: const TextStyle(fontWeight: FontWeight.w700)),
+              Text('${freshCount} live', style: const TextStyle(fontWeight: FontWeight.w700)),
               const SizedBox(width: 14),
               Icon(Icons.circle, color: Colors.orange.shade700, size: 10),
               const SizedBox(width: 6),
