@@ -19,6 +19,8 @@ class LiveBusMapPage extends StatefulWidget {
 }
 
 class _LiveBusMapPageState extends State<LiveBusMapPage> {
+  final MapController _mapController = MapController();
+  bool _hasCenteredOnBus = false;
   final Map<String, Map<String, dynamic>> _locations = {};
   final Map<String, Map<String, dynamic>> _busData = {};
   final List<StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>> _subscriptions = [];
@@ -43,6 +45,15 @@ class _LiveBusMapPageState extends State<LiveBusMapPage> {
         setState(() {
           if (snapshot.exists) {
             _locations[bus.id] = snapshot.data()!;
+            final data = snapshot.data()!;
+            if (!_hasCenteredOnBus && data['latitude'] is num && data['longitude'] is num) {
+              _hasCenteredOnBus = true;
+              final point = LatLng((data['latitude'] as num).toDouble(),
+                  (data['longitude'] as num).toDouble());
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted) _mapController.move(point, 14);
+              });
+            }
           } else {
             _locations.remove(bus.id);
           }
@@ -183,6 +194,7 @@ class _LiveBusMapPageState extends State<LiveBusMapPage> {
           ]),
         ),
         Expanded(child: FlutterMap(
+          mapController: _mapController,
           options: MapOptions(initialCenter: center, initialZoom: markers.length == 1 ? 14 : 7),
           children: [
             TileLayer(urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
