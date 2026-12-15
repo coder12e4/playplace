@@ -275,7 +275,7 @@ class _HomeState extends State<Home> {
 
   Future<void> _loadDriverLanguage() async {
     final prefs = await SharedPreferences.getInstance();
-    final saved = prefs.getString('playplace_driver_manual_language');
+    final saved = prefs.getString('playplace_driver_language_${FirebaseAuth.instance.currentUser?.uid ?? 'guest'}');
     if (!mounted || saved == null || !DriverLocalization.supportedLanguages.containsKey(saved)) return;
     setState(() => _driverLanguage = saved);
   }
@@ -307,7 +307,7 @@ class _HomeState extends State<Home> {
     );
     if (selected == null || !mounted) return;
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('playplace_driver_manual_language', selected);
+    await prefs.setString('playplace_driver_language_${FirebaseAuth.instance.currentUser?.uid ?? 'guest'}', selected);
     if (mounted) setState(() => _driverLanguage = selected);
   }
 
@@ -684,7 +684,7 @@ class _HomeState extends State<Home> {
                   Navigator.pop(context);
                   Navigator.push(
                     context,
-                    MaterialPageRoute(builder: (_) => const DriverManualPage()),
+                    MaterialPageRoute(builder: (_) => DriverManualPage(preferenceScope: FirebaseAuth.instance.currentUser?.uid)),
                   );
                 },
               ),
@@ -800,8 +800,8 @@ class _HomeState extends State<Home> {
                             ),
                           ),
                           const SizedBox(height: 5),
-                          const Text(
-                            'Drive smarter.\nArrive on time.',
+                          Text(
+                            _driverText('slogan'),
                             style: TextStyle(
                               color: Colors.white,
                               fontSize: 22,
