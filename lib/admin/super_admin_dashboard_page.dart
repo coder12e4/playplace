@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'super_admin_controller.dart';
+import 'live_bus_map_page.dart';
 
 const _green = Color(0xFF328B55);
 const _darkGreen = Color(0xFF17452D);
@@ -59,6 +60,15 @@ class SuperAdminDashboardPage extends GetView<SuperAdminController> {
             const SizedBox(height: 18),
             const Text('Platform overview', style: TextStyle(
               fontSize: 25, fontWeight: FontWeight.w800, color: _darkGreen)),
+            const SizedBox(height: 12),
+            Align(alignment: Alignment.centerLeft, child: FilledButton.icon(
+              onPressed: () => Get.to(() => LiveBusMapPage(
+                buses: controller.buses.toList(),
+                title: 'All fleet live locations',
+              )),
+              icon: const Icon(Icons.map_outlined),
+              label: const Text('View all live buses'),
+            )),
             const SizedBox(height: 12),
             Wrap(spacing: 12, runSpacing: 12, children: [
               _MetricCard(label: 'Total admins', value: controller.admins.length,

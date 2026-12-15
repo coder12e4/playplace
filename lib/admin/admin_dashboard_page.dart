@@ -5,6 +5,7 @@ import 'package:get/get.dart';
 import 'admin_controller.dart';
 import 'admin_drivers_page.dart';
 import 'admin_profile_page.dart';
+import 'live_bus_map_page.dart';
 
 class AdminDashboardPage extends GetView<AdminController> {
   const AdminDashboardPage({super.key});
@@ -55,7 +56,20 @@ class AdminDashboardPage extends GetView<AdminController> {
               fontWeight: FontWeight.w800, color: Color(0xFF17452D))),
             const Text('Register and maintain the buses used by PlayPlace.',
               style: TextStyle(color: Color(0xFF64816D))),
-            const SizedBox(height: 18),
+            const SizedBox(height: 12),
+            Align(alignment: Alignment.centerLeft, child: FilledButton.icon(
+              onPressed: () {
+                final uid = FirebaseAuth.instance.currentUser?.uid;
+                final owned = controller.buses.where((bus) {
+                  final data = bus.data();
+                  return data['createdBy'] == uid || data['adminUid'] == uid || data['ownerUid'] == uid;
+                }).toList();
+                Get.to(() => LiveBusMapPage(buses: owned, title: 'My live buses'));
+              },
+              icon: const Icon(Icons.map_outlined),
+              label: const Text('Live bus map'),
+            )),
+            const SizedBox(height: 12),
             Expanded(child: Obx(() {
               if (controller.isLoading.value && controller.buses.isEmpty) {
                 return const Center(child: CircularProgressIndicator());
