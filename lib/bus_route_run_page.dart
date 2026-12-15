@@ -406,7 +406,8 @@ class _BusRouteRunPageState extends State<BusRouteRunPage> {
       return;
     }
     _capturePerformancePosition(position);
-    await _publishLiveLocation(position);
+    // Do not let Firestore/network writes delay local GPS arrival detection.
+    unawaited(_publishLiveLocation(position));
     final stop = _currentStop;
     if (stop == null || _processing) return;
     final distance = Geolocator.distanceBetween(
@@ -442,8 +443,9 @@ class _BusRouteRunPageState extends State<BusRouteRunPage> {
             icon: Icons.location_on,
           );
         }
-        await _reportStopReached(stop, position);
+        // Announce locally before attempting a network sync.
         await _playRepeated(stop.arrivedAudio, stop.arrivedRepeatCount, fallbackText: 'Arrived at ${stop.name}');
+        unawaited(_reportStopReached(stop, position));
         if (!_running) return;
         if (mounted) {
           setState(() {
@@ -472,18 +474,32 @@ class _BusRouteRunPageState extends State<BusRouteRunPage> {
   }
 
   Future<void> _playRepeated(String? path, int count, {required String fallbackText}) async {
-    final hasLocalRecording = path != null && File(path).existsSync();
-    if (!hasLocalRecording) await _tts.awaitSpeakCompletion(true);
+    final hasLocalRecording = path != null && await File(path).exists();
+    await _tts.awaitSpeakCompletion(true);
     for (var i = 0; i < count.clamp(1, 10); i++) {
       if (!_running) return;
       if (!hasLocalRecording) {
         await _tts.speak(fallbackText);
         continue;
       }
-      final completed = _player.onPlayerComplete.first;
-      await _player.play(DeviceFileSource(path!));
-      try { await completed.timeout(const Duration(minutes: 3)); }
-      on TimeoutException { await _player.stop(); return; }
+      try {
+        final completed = _player.onPlayerComplete.first;
+        await _player.play(DeviceFileSource(path!));
+        await completed.timeout(const Duration(minutes: 3));
+      } on TimeoutException {
+        await _player.stop();
+        await _tts.speak(fallbackText);
+        return;
+      } catch (error) {
+        debugPrint('Recorded announcement failed; using speech fallback: $error');
+        try {
+          await _player.stop();
+          await _tts.speak(fallbackText);
+        } catch (speechError) {
+          debugPrint('Speech fallback failed: $speechError');
+        }
+        return;
+      }
     }
   }
 
