@@ -20,6 +20,7 @@ class LiveBusMapPage extends StatefulWidget {
 
 class _LiveBusMapPageState extends State<LiveBusMapPage> {
   final Map<String, Map<String, dynamic>> _locations = {};
+  final Map<String, Map<String, dynamic>> _busData = {};
   final List<StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>> _subscriptions = [];
   Timer? _clock;
   DateTime _now = DateTime.now();
@@ -28,6 +29,14 @@ class _LiveBusMapPageState extends State<LiveBusMapPage> {
   void initState() {
     super.initState();
     for (final bus in widget.buses) {
+      _busData[bus.id] = bus.data();
+      _subscriptions.add(bus.reference.snapshots().listen((snapshot) {
+        if (!mounted) return;
+        setState(() {
+          if (snapshot.exists) _busData[bus.id] = snapshot.data()!;
+          _now = DateTime.now();
+        });
+      }));
       final subscription = bus.reference
           .collection('locationStatus').doc('latest').snapshots().listen((snapshot) {
         if (!mounted) return;
@@ -81,7 +90,7 @@ class _LiveBusMapPageState extends State<LiveBusMapPage> {
 
   void _showBusDetails(QueryDocumentSnapshot<Map<String, dynamic>> bus,
       Map<String, dynamic> location) {
-    final data = bus.data();
+    final data = _busData[bus.id] ?? bus.data();
     final fresh = _isFresh(location);
     showModalBottomSheet<void>(
       context: context,
@@ -123,9 +132,10 @@ class _LiveBusMapPageState extends State<LiveBusMapPage> {
   Widget build(BuildContext context) {
     final liveBuses = widget.buses.where((bus) {
       final location = _locations[bus.id];
-      return bus.data()['active'] == true &&
-          (bus.data()['activeTrip'] is Map) &&
-          (bus.data()['activeTrip'] as Map)['status'] == 'active' &&
+      final busData = _busData[bus.id] ?? bus.data();
+      return busData['active'] == true &&
+          (busData['activeTrip'] is Map) &&
+          (busData['activeTrip'] as Map)['status'] == 'active' &&
           location != null && location['latitude'] is num && location['longitude'] is num;
     }).toList();
     final freshCount = liveBuses.where((bus) => _isFresh(_locations[bus.id]!)).length;
@@ -135,6 +145,7 @@ class _LiveBusMapPageState extends State<LiveBusMapPage> {
       final point = LatLng((location['latitude'] as num).toDouble(),
           (location['longitude'] as num).toDouble());
       final fresh = _isFresh(location);
+      final busData = _busData[bus.id] ?? bus.data();
       markers.add(Marker(
         point: point,
         width: 66,
@@ -148,7 +159,7 @@ class _LiveBusMapPageState extends State<LiveBusMapPage> {
               padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
               decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(6),
                 boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 4)]),
-              child: Text((bus.data()['busNumber'] ?? 'Bus').toString(),
+              child: Text((busData['busNumber'] ?? 'Bus').toString(),
                 maxLines: 1, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold)),
             ),
           ]),
@@ -209,7 +220,7 @@ class _LiveBusMapPageState extends State<LiveBusMapPage> {
                       child: ActionChip(
                         avatar: Icon(Icons.directions_bus, color: _isFresh(_locations[bus.id]!)
                           ? _mapGreen : Colors.orange.shade800),
-                        label: Text('${bus.data()['busNumber'] ?? 'Bus'} · ${_timeLabel(_locations[bus.id])}'),
+                        label: Text('${(_busData[bus.id] ?? bus.data())['busNumber'] ?? 'Bus'} · ${_timeLabel(_locations[bus.id])}'),
                         onPressed: () => _showBusDetails(bus, _locations[bus.id]!),
                       ),
                     ),
