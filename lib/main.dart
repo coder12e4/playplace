@@ -56,6 +56,7 @@ import 'app/routes/app_routes.dart';
 import 'bus_routes_page.dart';
 import 'driver_calendar_page.dart';
 import 'driver_manual_page.dart';
+import 'driver_localization.dart';
 import 'admin/admin_gate.dart';
 import 'driver_auth_gate.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -251,10 +252,12 @@ class _HomeState extends State<Home> {
   Position? _currentPosition;
   String _locationStatus = 'Checking device location…';
   bool _locationBusy = false;
+  String _driverLanguage = 'en';
 
   @override
   void initState() {
     super.initState();
+    _loadDriverLanguage();
     voiceController.load();
     _initializeTts();
     _startTracking();
@@ -266,6 +269,46 @@ class _HomeState extends State<Home> {
     player.dispose();
     tts.stop();
     super.dispose();
+  }
+
+  String _driverText(String key) => DriverLocalization.text(_driverLanguage, key);
+
+  Future<void> _loadDriverLanguage() async {
+    final prefs = await SharedPreferences.getInstance();
+    final saved = prefs.getString('playplace_driver_language_${FirebaseAuth.instance.currentUser?.uid ?? 'guest'}');
+    if (!mounted || saved == null || !DriverLocalization.supportedLanguages.containsKey(saved)) return;
+    setState(() => _driverLanguage = saved);
+  }
+
+  Future<void> _selectDriverLanguage() async {
+    final selected = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+              child: Text(_driverText('language'),
+                style: Theme.of(sheetContext).textTheme.titleLarge),
+            ),
+            for (final entry in DriverLocalization.supportedLanguages.entries)
+              ListTile(
+                title: Text(entry.value),
+                trailing: _driverLanguage == entry.key
+                    ? const Icon(Icons.check_circle, color: Color(0xFF328B55))
+                    : null,
+                onTap: () => Navigator.pop(sheetContext, entry.key),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (selected == null || !mounted) return;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('playplace_driver_language_${FirebaseAuth.instance.currentUser?.uid ?? 'guest'}', selected);
+    if (mounted) setState(() => _driverLanguage = selected);
   }
 
   Future<void> _initializeTts() async {
@@ -514,20 +557,17 @@ class _HomeState extends State<Home> {
       context: context,
       builder: (dialogContext) => AlertDialog(
         icon: const Icon(Icons.logout_rounded, color: Color(0xFF328B55), size: 32),
-        title: const Text('Sign out of PlayPlace?'),
-        content: const Text(
-          'Are you sure you want to sign out of your driver account? '
-          'You will need your email and password to sign in again.',
-        ),
+        title: Text(_driverText('signOutTitle')),
+        content: Text(_driverText('signOutBody')),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Cancel'),
+            child: Text(_driverText('cancel')),
           ),
           FilledButton.icon(
             onPressed: () => Navigator.pop(dialogContext, true),
             icon: const Icon(Icons.logout, size: 18),
-            label: const Text('Sign out'),
+            label: Text(_driverText('signOut')),
           ),
         ],
       ),
@@ -602,7 +642,9 @@ class _HomeState extends State<Home> {
     return Obx(() {
       final triggers = voiceController.triggers.toList();
       final nextIndex = routeProgress.nextIndex.value;
-      return Scaffold(
+      return Directionality(
+        textDirection: _driverLanguage == 'ar' ? TextDirection.rtl : TextDirection.ltr,
+        child: Scaffold(
       drawer: Drawer(
         child: SafeArea(
           child: Column(
@@ -622,24 +664,33 @@ class _HomeState extends State<Home> {
               ),
               ListTile(
                 leading: const Icon(Icons.dashboard_rounded),
-                title: const Text('Driver dashboard'),
+                title: Text(_driverText('dashboard')),
                 onTap: () => Navigator.pop(context),
               ),
               ListTile(
+                leading: const Icon(Icons.translate_rounded),
+                title: Text(_driverText('language')),
+                subtitle: Text(DriverLocalization.supportedLanguages[_driverLanguage] ?? 'English'),
+                onTap: () {
+                  Navigator.pop(context);
+                  _selectDriverLanguage();
+                },
+              ),
+              ListTile(
                 leading: const Icon(Icons.menu_book_rounded),
-                title: const Text('Driver manual'),
-                subtitle: const Text('മലയാളം · English · العربية · हिन्दी'),
+                title: Text(_driverText('manual')),
+                subtitle: const Text('മലയാളം · English · العربية · हिन्दी · தமிழ்'),
                 onTap: () {
                   Navigator.pop(context);
                   Navigator.push(
                     context,
-                    MaterialPageRoute(builder: (_) => const DriverManualPage()),
+                    MaterialPageRoute(builder: (_) => DriverManualPage(preferenceScope: FirebaseAuth.instance.currentUser?.uid)),
                   );
                 },
               ),
               ListTile(
                 leading: const Icon(Icons.directions_bus_rounded),
-                title: const Text('Bus routes'),
+                title: Text(_driverText('routes')),
                 onTap: () {
                   Navigator.pop(context);
                   Navigator.push(context, MaterialPageRoute(builder: (_) => const BusRoutesPage()));
@@ -647,7 +698,7 @@ class _HomeState extends State<Home> {
               ),
               ListTile(
                 leading: const Icon(Icons.calendar_month_rounded),
-                title: const Text('Performance & calendar'),
+                title: Text(_driverText('performance')),
                 onTap: () {
                   Navigator.pop(context);
                   Navigator.push(context, MaterialPageRoute(builder: (_) => const DriverCalendarPage()));
@@ -656,7 +707,7 @@ class _HomeState extends State<Home> {
               const Spacer(),
               ListTile(
                 leading: const Icon(Icons.logout_rounded),
-                title: const Text('Sign out'),
+                title: Text(_driverText('signOut')),
                 onTap: () {
                   Navigator.pop(context);
                   _confirmDriverSignOut();
@@ -669,12 +720,12 @@ class _HomeState extends State<Home> {
       appBar: AppBar(
         leading: Builder(
           builder: (context) => IconButton(
-            tooltip: 'Open driver menu',
+            tooltip: _driverText('menu'),
             icon: const Icon(Icons.menu_rounded),
             onPressed: () => Scaffold.of(context).openDrawer(),
           ),
         ),
-        title: const Text('Driver dashboard'),
+        title: Text(_driverText('dashboard')),
         actions: [
           IconButton(
             tooltip: 'Bus routes',
@@ -739,8 +790,8 @@ class _HomeState extends State<Home> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text(
-                            'YOUR JOURNEY,',
+                          Text(
+                            _driverText('journey'),
                             style: TextStyle(
                               color: Color(0xFFD7F4E0),
                               fontSize: 11,
@@ -749,8 +800,8 @@ class _HomeState extends State<Home> {
                             ),
                           ),
                           const SizedBox(height: 5),
-                          const Text(
-                            'Drive smarter.\nArrive on time.',
+                          Text(
+                            _driverText('slogan'),
                             style: TextStyle(
                               color: Colors.white,
                               fontSize: 22,
@@ -787,8 +838,8 @@ class _HomeState extends State<Home> {
                   Expanded(
                     child: _driverQuickAction(
                       icon: Icons.alt_route_rounded,
-                      title: 'Bus routes',
-                      subtitle: 'View & run routes',
+                      title: _driverText('routes'),
+                      subtitle: _driverText('routeSub'),
                       onTap: () => Navigator.push(
                         context,
                         MaterialPageRoute(builder: (_) => const BusRoutesPage()),
@@ -799,8 +850,8 @@ class _HomeState extends State<Home> {
                   Expanded(
                     child: _driverQuickAction(
                       icon: Icons.calendar_month_rounded,
-                      title: 'Performance',
-                      subtitle: 'Trips & calendar',
+                      title: _driverText('performance'),
+                      subtitle: _driverText('performanceSub'),
                       onTap: () => Navigator.push(
                         context,
                         MaterialPageRoute(builder: (_) => const DriverCalendarPage()),
@@ -843,7 +894,7 @@ class _HomeState extends State<Home> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Text('Live location', style: TextStyle(fontWeight: FontWeight.w800)),
+                              Text(_driverText('live'), style: TextStyle(fontWeight: FontWeight.w800)),
                               const SizedBox(height: 3),
                               Text(_locationStatus, style: const TextStyle(fontSize: 12, color: Color(0xFF62816D))),
                               if (_currentPosition != null)
@@ -950,7 +1001,7 @@ class _HomeState extends State<Home> {
           ],
         ),
       ),
-      );
+      ));
     });
   }
 }

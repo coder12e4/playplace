@@ -1,15 +1,40 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// Driver help content is intentionally independent of the app's global locale.
 class DriverManualPage extends StatefulWidget {
-  const DriverManualPage({super.key});
+  const DriverManualPage({super.key, this.preferenceScope});
+
+  final String? preferenceScope;
 
   @override
   State<DriverManualPage> createState() => _DriverManualPageState();
 }
 
 class _DriverManualPageState extends State<DriverManualPage> {
+  String get _languagePreferenceKey =>
+      'playplace_driver_language_${widget.preferenceScope ?? 'guest'}';
   String _language = 'en';
+
+  @override
+  void initState() {
+    super.initState();
+    _loadLanguage();
+  }
+
+  Future<void> _loadLanguage() async {
+    final prefs = await SharedPreferences.getInstance();
+    final saved = prefs.getString(_languagePreferenceKey);
+    if (!mounted || saved == null || !_content.containsKey(saved)) return;
+    setState(() => _language = saved);
+  }
+
+  Future<void> _changeLanguage(String language) async {
+    if (!_content.containsKey(language)) return;
+    setState(() => _language = language);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_languagePreferenceKey, language);
+  }
 
   static const Map<String, Map<String, String>> _content = {
     'en': {
@@ -47,6 +72,24 @@ class _DriverManualPageState extends State<DriverManualPage> {
       'troubleBody': 'GPS പ്രവർത്തിക്കുന്നില്ലെങ്കിൽ Location ഓൺ ചെയ്യുക, അനുമതികൾ പരിശോധിക്കുക, തുറന്ന സ്ഥലത്ത് വീണ്ടും ശ്രമിക്കുക. ശബ്ദം കേൾക്കുന്നില്ലെങ്കിൽ മീഡിയ വോള്യം, Bluetooth സ്പീക്കർ, റെക്കോർഡിംഗ്, TTS ഭാഷ എന്നിവ പരിശോധിക്കുക. ക്ലൗഡ് ഡാറ്റ കാണുന്നില്ലെങ്കിൽ ഇന്റർനെറ്റ് ലഭിച്ച ശേഷം റിഫ്രഷ് ചെയ്യുക. യാത്രയ്ക്കിടെ Force stop ചെയ്യരുത്.',
       'limits': 'പ്രധാന അറിയിപ്പ്',
       'limitsBody': 'പശ്ചാത്തല ട്രാക്കിംഗ് Android അനുമതികൾ, ബാറ്ററി ക്രമീകരണങ്ങൾ, ഫോൺ നിർമ്മാതാവിന്റെ നിയന്ത്രണങ്ങൾ എന്നിവയെ ആശ്രയിക്കുന്നു. ആപ്പ് സ്വൈപ്പ് ചെയ്ത് അടയ്ക്കുന്നതും Force stop ചെയ്യുന്നതും വ്യത്യസ്തമാണ്. Force stop, ഫോൺ ഓഫ് ചെയ്യൽ, അനുമതി പിൻവലിക്കൽ എന്നിവയ്ക്കുശേഷം ട്രാക്കിംഗ് ഉറപ്പാക്കാനാവില്ല. ഡ്രൈവിങ്ങിനിടെ ഫോൺ കൈകാര്യം ചെയ്യരുത്.',
+    },
+    'ta': {
+      'title': 'ஓட்டுநர் கையேடு',
+      'intro': 'வழித்தடங்களை அமைத்து பயணத்தின் போது PlayPlace பயன்படுத்துவதற்கான விரைவான உதவி.',
+      'routes': '1. வழித்தடங்களும் நிறுத்தங்களும்',
+      'routesBody': 'Bus routes திறக்கவும். புதிய வழித்தடத்தை உருவாக்கி தொடக்க இடத்தையும் இலக்கையும் தேர்ந்தெடுக்கவும். பயண வரிசைப்படி வரைபடத்தில் தட்டி நிறுத்தங்களைச் சேர்க்கவும். பயணத்தைத் தொடங்குவதற்கு முன் வழித்தடத்தைச் சேமித்து, நிறுத்தங்களின் பெயர்களையும் இடங்களையும் சரிபார்க்கவும்.',
+      'audio': '2. குரல் அறிவிப்புகள்',
+      'audioBody': 'ஒவ்வொரு நிறுத்தத்திற்கும் அருகில் வரும்போதும் வந்தடைந்தபோதும் தனித்தனி செய்திகளைப் பதிவு செய்யவும். தேவையான மீளுரைத்தல் எண்ணிக்கையை அமைக்கவும். பதிவு இல்லையெனில் சாதனம் ஆதரிக்கும் போது உரையிலிருந்து குரல் வசதியைப் பயன்படுத்தலாம்.',
+      'trip': '3. பயணத்தைத் தொடங்குதல்',
+      'tripBody': 'சேமித்த வழித்தடத்தைத் திறந்து Start / Resume GPS என்பதை அழுத்தவும். தொலைபேசியில் Location-ஐ இயக்கி தேவையான அனுமதிகளை வழங்கவும். அடுத்த நிறுத்தம், தூரம், GPS துல்லியம் மற்றும் பயண செயல்திறன் திரையில் காட்டப்படும். தேவைப்பட்டால் Pause செய்து, பயணம் முடிந்ததும் End route அழுத்தவும்.',
+      'offline': '4. இணையமில்லா பயன்பாடும் ஒத்திசைவும்',
+      'offlineBody': 'தொலைபேசியில் சேமித்த GPS இடங்களையும் ஒலி கோப்புகளையும் பயன்படுத்தி தூரத்தைச் சரிபார்த்து அறிவிப்புகளை இயக்க மொபைல் தரவு தேவையில்லை. கிளவுட் வழித்தடப் பகிர்வு, கணக்கு சரிபார்ப்பு மற்றும் பயணத் தரவைப் பதிவேற்ற இணையம் தேவை. கிளவுடில் சேமிக்கப்பட்டது உறுதியாகத் தெரியாவிட்டால் இணையம் கிடைத்ததும் புதுப்பித்து சரிபார்க்கவும். செயலியின் சேமிப்பகத்தை அழிக்க வேண்டாம்.',
+      'gps': '5. GPS மற்றும் அறிவிப்புகள்',
+      'gpsBody': 'தொலைபேசியின் Location அமைப்பை இயக்கி PlayPlace-க்கு இட அனுமதி வழங்கவும். கண்காணிப்பு அறிவிப்பைக் காட்ட Android அறிவிப்பு அனுமதியையும் கேட்கலாம். கட்டிடங்களுக்குள் அல்லது உயரமான கட்டிடங்களுக்கு இடையில் GPS துல்லியம் குறையலாம்.',
+      'trouble': '6. சிக்கல் தீர்வு',
+      'troubleBody': 'GPS தொடங்கவில்லை என்றால் Location மற்றும் செயலி அனுமதிகளைச் சரிபார்த்து திறந்த இடத்தில் மீண்டும் முயற்சிக்கவும். அறிவிப்பு ஒலி கேட்கவில்லை என்றால் மீடியா ஒலி அளவு, Bluetooth ஸ்பீக்கர், பதிவு கோப்பு மற்றும் TTS மொழி ஆதரவைச் சரிபார்க்கவும். கிளவுட் தரவு தெரியவில்லை என்றால் இணையத்தை மீண்டும் இணைத்து புதுப்பிக்கவும். பயணத்தின் போது Force stop செய்ய வேண்டாம்.',
+      'limits': 'முக்கிய குறிப்பு',
+      'limitsBody': 'பின்னணி கண்காணிப்பு Android அனுமதிகள், பேட்டரி அமைப்புகள் மற்றும் சாதன உற்பத்தியாளரின் கட்டுப்பாடுகளைப் பொறுத்தது. செயலியை Recent Apps பட்டியலிலிருந்து அகற்றுவது Force stop செய்வதற்கு சமமல்ல. Force stop, சாதனத்தை அணைத்தல் அல்லது அனுமதிகளை நீக்குதல் ஆகியவற்றுக்குப் பிறகு கண்காணிப்பை உறுதி செய்ய முடியாது. வாகனம் ஓட்டும்போது தொலைபேசியைப் பயன்படுத்த வேண்டாம்.',
     },
     'hi': {
       'title': 'ड्राइवर मैनुअल',
@@ -99,16 +142,26 @@ class _DriverManualPageState extends State<DriverManualPage> {
           children: [
             Text(data['intro']!, style: Theme.of(context).textTheme.bodyLarge),
             const SizedBox(height: 16),
-            SegmentedButton<String>(
-              segments: const [
-                ButtonSegment(value: 'ml', label: Text('മലയാളം')),
-                ButtonSegment(value: 'en', label: Text('English')),
-                ButtonSegment(value: 'ar', label: Text('العربية')),
-                ButtonSegment(value: 'hi', label: Text('हिन्दी')),
-              ],
-              selected: {_language},
-              onSelectionChanged: (value) => setState(() => _language = value.first),
-              showSelectedIcon: false,
+            InputDecorator(
+              decoration: InputDecoration(
+                labelText: _language == 'ml' ? 'ഭാഷ' : _language == 'ta' ? 'மொழி' : _language == 'hi' ? 'भाषा' : _language == 'ar' ? 'اللغة' : 'Language',
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              ),
+              child: DropdownButtonHideUnderline(
+                child: DropdownButton<String>(
+                  isExpanded: true,
+                  value: _language,
+                  items: const [
+                    DropdownMenuItem(value: 'ml', child: Text('മലയാളം')),
+                    DropdownMenuItem(value: 'en', child: Text('English')),
+                    DropdownMenuItem(value: 'ar', child: Text('العربية')),
+                    DropdownMenuItem(value: 'hi', child: Text('हिन्दी')),
+                    DropdownMenuItem(value: 'ta', child: Text('தமிழ்')),
+                  ],
+                  onChanged: (value) { if (value != null) _changeLanguage(value); },
+                ),
+              ),
             ),
             const SizedBox(height: 16),
             for (final key in ['routes', 'audio', 'trip', 'offline', 'gps', 'trouble', 'limits'])
